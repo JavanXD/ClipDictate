@@ -1,0 +1,91 @@
+import Foundation
+import SwiftUI
+
+final class SettingsStore: ObservableObject {
+    private let defaults: UserDefaults
+    @Published private(set) var settings: AppSettings
+
+    private let apiKeyReferenceKey = "apiKeyReference"
+    private let pushToTalkShortcutKey = "pushToTalkShortcut"
+    private let transcriptionModelKey = "transcriptionModel"
+    private let cleanupEnabledKey = "cleanupEnabled"
+    private let cleanupModelKey = "cleanupModel"
+    private let languageModeKey = "languageMode"
+    private let fixedLanguageKey = "fixedLanguage"
+    private let clipboardAutoCopyKey = "clipboardAutoCopy"
+    private let launchAtLoginKey = "launchAtLogin"
+    private let playSoundsKey = "playSounds"
+    private let showHUDKey = "showHUD"
+    private let historyLengthKey = "historyLength"
+    private let cleanupPresetKey = "cleanupPreset"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        self.settings = Self.load(defaults: defaults)
+    }
+
+    @MainActor
+    func update(_ transform: (inout AppSettings) -> Void) {
+        transform(&settings)
+        persist()
+    }
+
+    private func persist() {
+        defaults.set(settings.apiKeyReference, forKey: apiKeyReferenceKey)
+        defaults.set(settings.pushToTalkShortcut, forKey: pushToTalkShortcutKey)
+        defaults.set(settings.transcriptionModel, forKey: transcriptionModelKey)
+        defaults.set(settings.cleanupEnabled, forKey: cleanupEnabledKey)
+        defaults.set(settings.cleanupModel, forKey: cleanupModelKey)
+        defaults.set(settings.languageMode.rawValue, forKey: languageModeKey)
+        defaults.set(settings.fixedLanguage.rawValue, forKey: fixedLanguageKey)
+        defaults.set(settings.clipboardAutoCopy, forKey: clipboardAutoCopyKey)
+        defaults.set(settings.launchAtLogin, forKey: launchAtLoginKey)
+        defaults.set(settings.playSounds, forKey: playSoundsKey)
+        defaults.set(settings.showHUD, forKey: showHUDKey)
+        defaults.set(settings.historyLength, forKey: historyLengthKey)
+        defaults.set(settings.cleanupPreset.rawValue, forKey: cleanupPresetKey)
+    }
+
+    private static func load(defaults: UserDefaults) -> AppSettings {
+        let d = AppSettings.default
+
+        let apiKeyReference = defaults.string(forKey: "apiKeyReference") ?? d.apiKeyReference
+        let pushToTalkShortcut = defaults.string(forKey: "pushToTalkShortcut") ?? d.pushToTalkShortcut
+        let transcriptionModel = defaults.string(forKey: "transcriptionModel") ?? d.transcriptionModel
+        let cleanupEnabled = defaults.object(forKey: "cleanupEnabled") as? Bool ?? d.cleanupEnabled
+        let cleanupModel = defaults.string(forKey: "cleanupModel") ?? d.cleanupModel
+
+        let languageModeRaw = defaults.string(forKey: "languageMode") ?? d.languageMode.rawValue
+        let languageMode = LanguageMode(rawValue: languageModeRaw) ?? d.languageMode
+
+        let fixedLangRaw = defaults.string(forKey: "fixedLanguage") ?? d.fixedLanguage.rawValue
+        let fixedLanguage = FixedLanguage(rawValue: fixedLangRaw) ?? d.fixedLanguage
+
+        let clipboardAutoCopy = defaults.object(forKey: "clipboardAutoCopy") as? Bool ?? d.clipboardAutoCopy
+        let launchAtLogin = defaults.object(forKey: "launchAtLogin") as? Bool ?? d.launchAtLogin
+        let playSounds = defaults.object(forKey: "playSounds") as? Bool ?? d.playSounds
+        let showHUD = defaults.object(forKey: "showHUD") as? Bool ?? d.showHUD
+
+        let historyLength = defaults.object(forKey: "historyLength") as? Int ?? d.historyLength
+
+        let cleanupPresetRaw = defaults.string(forKey: "cleanupPreset") ?? d.cleanupPreset.rawValue
+        let cleanupPreset = AppSettings.CleanupPreset(rawValue: cleanupPresetRaw) ?? d.cleanupPreset
+
+        return .init(
+            apiKeyReference: apiKeyReference,
+            pushToTalkShortcut: pushToTalkShortcut,
+            transcriptionModel: transcriptionModel,
+            cleanupEnabled: cleanupEnabled,
+            cleanupModel: cleanupModel,
+            languageMode: languageMode,
+            fixedLanguage: fixedLanguage,
+            clipboardAutoCopy: clipboardAutoCopy,
+            launchAtLogin: launchAtLogin,
+            playSounds: playSounds,
+            showHUD: showHUD,
+            historyLength: historyLength,
+            cleanupPreset: cleanupPreset
+        )
+    }
+}
+

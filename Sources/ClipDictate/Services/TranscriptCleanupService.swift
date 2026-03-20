@@ -1,0 +1,151 @@
+import Foundation
+
+final class TranscriptCleanupService {
+    private let apiBaseURL = URL(string: "https://api.openai.com/v1")!
+    private let session: URLSession
+
+    init(session: URLSession? = nil) {
+        if let session {
+            self.session = session
+        } else {
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 45
+            config.timeoutIntervalForResource = 90
+            self.session = URLSession(configuration: config)
+        }
+    }
+
+    func cleanup(job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
+        guard let apiKey = KeychainService.shared.getSecret(account: settings.apiKeyReference),
+              !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            throw AppError.invalidAPIKey
+        }
+
+        guard let raw = job.rawTranscript, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AppError.transcriptionFailed(message: "Missing raw transcript for cleanup")
+        }
+
+        let endpoint = apiBaseURL.appendingPathComponent("chat/completions")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+
+        let languageHint: String = {
+            switch settings.languageMode {
+            case .auto:
+                return "the user's language"
+            case .fixed:
+                switch settings.fixedLanguage {
+                case .english:
+                    return "English"
+                case .german:
+                    return "German"
+                }
+            }
+        }()
+
+        let presetSystemInstruction: String = {
+            switch settings.cleanupPreset {
+            case .minimal:
+                return """
+                You clean up speech-to-text dictation for clipboard use.
+                The transcript language is \(languageHint).
+                Remove obvious speech disfluencies, repeated words, and accidental fragments.
+                Preserve meaning, formatting intent, and technical terms.
+                Do not invent content or add facts.
+                Return only the cleaned text.
+                """
+            case .emailMessage:
+                return """
+                You clean up speech-to-text dictation for email/message use.
+                The transcript language is \(languageHint).
+                Remove disfluencies and repetitions, fix obvious grammar and punctuation,
+                but preserve meaning, intent, technical terms, and names.
+                Do not invent content.
+                Return only the cleaned text.
+                """
+            }
+        }()
+
+        struct Message: Encodable {
+            let role: String
+            let content: String
+        }
+        struct Body: Encodable {
+            let model: String
+            let temperature: Double
+            let max_tokens: Int
+            let messages: [Message]
+        }
+
+        let body = Body(
+            model: settings.cleanupModel,
+            temperature: 0.2,
+            max_tokens: 256,
+            messages: [
+                .init(role: "system", content: presetSystemInstruction),
+                .init(role: "user", content: "Raw transcript:\n\(raw)")
+            ]
+        )
+
+        request.httpBody = try JSONEncoder().encode(body)
+
+        let (data, response): (Data, URLResponse)
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if (error as? URLError)?.code == .timedOut {
+                throw AppError.timeout
+            }
+            throw AppError.networkFailure(underlying: error)
+        }
+
+        guard let http = response as? HTTPURLResponse else {
+            throw AppError.cleanupFailed(message: "Invalid server response")
+        }
+
+        switch http.statusCode {
+        case 200...299:
+            break
+        case 401:
+            throw AppError.invalidAPIKey
+        case 429:
+            throw AppError.rateLimited(underlying: nil)
+        default:
+            let message = String(data: data, encoding: .utf8) ?? "Cleanup failed"
+            throw AppError.cleanupFailed(message: message)
+        }
+
+        struct Response: Decodable {
+            struct Choice: Decodable {
+                struct Message: Decodable {
+                    let content: String
+                }
+                let message: Message
+            }
+
+            let choices: [Choice]
+        }
+
+        let decoded: Response
+        do {
+            decoded = try JSONDecoder().decode(Response.self, from: data)
+        } catch {
+            throw AppError.cleanupFailed(message: "Could not parse cleanup response")
+        }
+
+        let cleaned = decoded.choices.first?.message.content.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if cleaned.isEmpty {
+            throw AppError.cleanupFailed(message: "Cleanup returned empty text")
+        }
+
+        var updated = job
+        updated.cleanedTranscript = cleaned
+        updated.status = .postProcessing
+        updated.errorMessage = nil
+        return updated
+    }
+}
+

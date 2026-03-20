@@ -1,0 +1,20 @@
+# Xcode
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+
+# SwiftPM
+.build/
+.swiftpm/
+
+# Misc
+.DS_Store
+*.swp
+*.tmp
+Info.plist
+
+# Entitlements generated during builds
+*.entitlements
+*-entitlement.plist
+
