@@ -24,6 +24,19 @@ final class HistoryStore: ObservableObject {
         save()
     }
 
+    /// Replaces an existing job by `job.id`. If the job isn't present, falls back to `append`.
+    @discardableResult
+    func upsert(job: TranscriptJob, keepLast: Int) -> Bool {
+        if let idx = jobs.firstIndex(where: { $0.id == job.id }) {
+            jobs[idx] = job
+            save()
+            return true
+        } else {
+            append(job: job, keepLast: keepLast)
+            return false
+        }
+    }
+
     func clear() {
         jobs = []
         save()

@@ -13,11 +13,15 @@ final class SettingsStore: ObservableObject {
     private let languageModeKey = "languageMode"
     private let fixedLanguageKey = "fixedLanguage"
     private let clipboardAutoCopyKey = "clipboardAutoCopy"
+    private let autoModeKey = "autoMode"
     private let launchAtLoginKey = "launchAtLogin"
     private let playSoundsKey = "playSounds"
     private let showHUDKey = "showHUD"
     private let historyLengthKey = "historyLength"
     private let cleanupPresetKey = "cleanupPreset"
+    private static let cleanupCustomInstructionsKey = "cleanupCustomInstructions"
+    private static let correctionsEnabledKey = "correctionsEnabled"
+    private static let correctionsKey = "corrections"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -26,7 +30,9 @@ final class SettingsStore: ObservableObject {
 
     @MainActor
     func update(_ transform: (inout AppSettings) -> Void) {
-        transform(&settings)
+        var updated = settings
+        transform(&updated)
+        settings = updated
         persist()
     }
 
@@ -39,11 +45,20 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.languageMode.rawValue, forKey: languageModeKey)
         defaults.set(settings.fixedLanguage.rawValue, forKey: fixedLanguageKey)
         defaults.set(settings.clipboardAutoCopy, forKey: clipboardAutoCopyKey)
+        defaults.set(settings.autoMode, forKey: autoModeKey)
         defaults.set(settings.launchAtLogin, forKey: launchAtLoginKey)
         defaults.set(settings.playSounds, forKey: playSoundsKey)
         defaults.set(settings.showHUD, forKey: showHUDKey)
         defaults.set(settings.historyLength, forKey: historyLengthKey)
         defaults.set(settings.cleanupPreset.rawValue, forKey: cleanupPresetKey)
+        defaults.set(settings.cleanupCustomInstructions, forKey: Self.cleanupCustomInstructionsKey)
+
+        defaults.set(settings.correctionsEnabled, forKey: Self.correctionsEnabledKey)
+        if let encoded = try? JSONEncoder().encode(settings.corrections) {
+            defaults.set(encoded, forKey: Self.correctionsKey)
+        } else {
+            defaults.removeObject(forKey: Self.correctionsKey)
+        }
     }
 
     private static func load(defaults: UserDefaults) -> AppSettings {
@@ -62,6 +77,7 @@ final class SettingsStore: ObservableObject {
         let fixedLanguage = FixedLanguage(rawValue: fixedLangRaw) ?? d.fixedLanguage
 
         let clipboardAutoCopy = defaults.object(forKey: "clipboardAutoCopy") as? Bool ?? d.clipboardAutoCopy
+        let autoMode = defaults.object(forKey: "autoMode") as? Bool ?? d.autoMode
         let launchAtLogin = defaults.object(forKey: "launchAtLogin") as? Bool ?? d.launchAtLogin
         let playSounds = defaults.object(forKey: "playSounds") as? Bool ?? d.playSounds
         let showHUD = defaults.object(forKey: "showHUD") as? Bool ?? d.showHUD
@@ -70,6 +86,14 @@ final class SettingsStore: ObservableObject {
 
         let cleanupPresetRaw = defaults.string(forKey: "cleanupPreset") ?? d.cleanupPreset.rawValue
         let cleanupPreset = AppSettings.CleanupPreset(rawValue: cleanupPresetRaw) ?? d.cleanupPreset
+        let cleanupCustomInstructions = defaults.string(forKey: Self.cleanupCustomInstructionsKey) ?? d.cleanupCustomInstructions
+
+        let correctionsEnabled = defaults.object(forKey: Self.correctionsEnabledKey) as? Bool ?? d.correctionsEnabled
+        var corrections = d.corrections
+        if let data = defaults.data(forKey: Self.correctionsKey),
+           let decoded = try? JSONDecoder().decode([TranscriptCorrection].self, from: data) {
+            corrections = decoded
+        }
 
         return .init(
             apiKeyReference: apiKeyReference,
@@ -80,11 +104,15 @@ final class SettingsStore: ObservableObject {
             languageMode: languageMode,
             fixedLanguage: fixedLanguage,
             clipboardAutoCopy: clipboardAutoCopy,
+            autoMode: autoMode,
             launchAtLogin: launchAtLogin,
             playSounds: playSounds,
             showHUD: showHUD,
             historyLength: historyLength,
-            cleanupPreset: cleanupPreset
+            cleanupPreset: cleanupPreset,
+            correctionsEnabled: correctionsEnabled,
+            corrections: corrections,
+            cleanupCustomInstructions: cleanupCustomInstructions
         )
     }
 }

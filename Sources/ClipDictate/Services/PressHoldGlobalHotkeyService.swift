@@ -99,13 +99,12 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
                 return
             }
 
-            let flags = event.flags
-            guard flags.contains(self.expectedShortcut.modifiers) else {
-                return
-            }
-
             switch eventType {
             case .keyDown:
+                let flags = event.flags
+                guard flags.contains(self.expectedShortcut.modifiers) else {
+                    return
+                }
                 if !self.isHeld {
                     self.isHeld = true
                     self.onPressed?()

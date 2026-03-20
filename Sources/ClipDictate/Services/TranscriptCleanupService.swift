@@ -16,11 +16,7 @@ final class TranscriptCleanupService {
     }
 
     func cleanup(job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
-        guard let apiKey = KeychainService.shared.getSecret(account: settings.apiKeyReference),
-              !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            throw AppError.invalidAPIKey
-        }
+        let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
 
         guard let raw = job.rawTranscript, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw AppError.transcriptionFailed(message: "Missing raw transcript for cleanup")
@@ -42,9 +38,35 @@ final class TranscriptCleanupService {
                     return "English"
                 case .german:
                     return "German"
+                case .french:
+                    return "French"
+                case .spanish:
+                    return "Spanish"
+                case .italian:
+                    return "Italian"
+                case .portuguese:
+                    return "Portuguese"
+                case .dutch:
+                    return "Dutch"
+                case .polish:
+                    return "Polish"
+                case .turkish:
+                    return "Turkish"
+                case .japanese:
+                    return "Japanese"
+                case .korean:
+                    return "Korean"
+                case .chinese:
+                    return "Chinese"
                 }
             }
         }()
+
+        let commonSafety = """
+        Preserve meaning, formatting intent, and technical terms.
+        Do not invent content or add facts.
+        Return only the cleaned text.
+        """
 
         let presetSystemInstruction: String = {
             switch settings.cleanupPreset {
@@ -53,21 +75,34 @@ final class TranscriptCleanupService {
                 You clean up speech-to-text dictation for clipboard use.
                 The transcript language is \(languageHint).
                 Remove obvious speech disfluencies, repeated words, and accidental fragments.
-                Preserve meaning, formatting intent, and technical terms.
-                Do not invent content or add facts.
-                Return only the cleaned text.
+                \(commonSafety)
                 """
             case .emailMessage:
                 return """
                 You clean up speech-to-text dictation for email/message use.
                 The transcript language is \(languageHint).
-                Remove disfluencies and repetitions, fix obvious grammar and punctuation,
-                but preserve meaning, intent, technical terms, and names.
+                Remove disfluencies and repetitions, fix obvious grammar and punctuation.
+                Preserve meaning, intent, technical terms, and names.
                 Do not invent content.
                 Return only the cleaned text.
                 """
+            case .custom:
+                let custom = settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
+                if custom.isEmpty {
+                    return "" // handled below with a specific error
+                }
+                return """
+                You clean up speech-to-text dictation for clipboard use.
+                The transcript language is \(languageHint).
+                \(custom)
+                \(commonSafety)
+                """
             }
         }()
+
+        if settings.cleanupPreset == .custom && presetSystemInstruction.isEmpty {
+            throw AppError.cleanupFailed(message: "Custom cleanup selected, but no custom instructions were provided.")
+        }
 
         struct Message: Encodable {
             let role: String

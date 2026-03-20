@@ -20,7 +20,9 @@ let package = Package(
         .executableTarget(
             name: "ClipDictate",
             path: "Sources/ClipDictate",
-            resources: []
+            resources: [
+                .process("../../Resources")
+            ]
         )
     ]
 )

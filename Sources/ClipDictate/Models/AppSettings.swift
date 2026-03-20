@@ -8,6 +8,16 @@ enum LanguageMode: String, Codable, CaseIterable {
 enum FixedLanguage: String, Codable, CaseIterable {
     case english = "en"
     case german = "de"
+    case french = "fr"
+    case spanish = "es"
+    case italian = "it"
+    case portuguese = "pt"
+    case dutch = "nl"
+    case polish = "pl"
+    case turkish = "tr"
+    case japanese = "ja"
+    case korean = "ko"
+    case chinese = "zh"
 }
 
 struct AppSettings: Codable, Equatable {
@@ -33,6 +43,7 @@ struct AppSettings: Codable, Equatable {
     var clipboardAutoCopy: Bool
 
     // App UX.
+    var autoMode: Bool
     var launchAtLogin: Bool
     var playSounds: Bool
     var showHUD: Bool
@@ -43,10 +54,18 @@ struct AppSettings: Codable, Equatable {
     // Cleanup preset.
     var cleanupPreset: CleanupPreset
 
+    // Local "memory" corrections (deterministic replacements).
+    var correctionsEnabled: Bool
+    var corrections: [TranscriptCorrection]
+
     enum CleanupPreset: String, Codable, Equatable, CaseIterable {
         case minimal
         case emailMessage
+        case custom
     }
+
+    // When `cleanupPreset == .custom`, this text is appended to the cleanup prompt.
+    var cleanupCustomInstructions: String
 }
 
 extension AppSettings {
@@ -60,11 +79,15 @@ extension AppSettings {
             languageMode: .auto,
             fixedLanguage: .english,
             clipboardAutoCopy: true,
+            autoMode: true,
             launchAtLogin: false,
             playSounds: false,
             showHUD: true,
             historyLength: 20,
-            cleanupPreset: .minimal
+            cleanupPreset: .minimal,
+            correctionsEnabled: false,
+            corrections: [],
+            cleanupCustomInstructions: ""
         )
     }
 }

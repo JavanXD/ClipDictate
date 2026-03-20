@@ -17,21 +17,21 @@ enum AppError: Error {
     var userFacingMessage: String {
         switch self {
         case .microphoneDenied:
-            return "Microphone permission denied"
+            return "Microphone access is required. Open ClipDictate Settings and enable Microphone permission.".loc
         case .invalidAPIKey:
-            return "Invalid API key"
+            return "No valid OpenAI API key found. Open ClipDictate Settings and paste your API key.".loc
         case .rateLimited:
-            return "Rate limited (try again)"
+            return "Rate limited (try again)".loc
         case .timeout:
-            return "Request timed out"
+            return "Request timed out".loc
         case .emptyTranscript:
-            return "No transcript captured"
+            return "No transcript captured".loc
         case .recordingTooShort:
-            return "Recording too short"
+            return "Recording too short".loc
         case .networkFailure:
-            return "Network error"
+            return "Network error. Check your connection and try again.".loc
         case .inputMonitoringDenied:
-            return "Input Monitoring permission required for the shortcut"
+            return "Input Monitoring is required for the press-and-hold shortcut. Open ClipDictate Settings and enable Input Monitoring.".loc
         case .transcriptionFailed(let message):
             return message
         case .cleanupFailed(let message):
@@ -39,7 +39,7 @@ enum AppError: Error {
         case .hotkeySetupFailed(let message):
             return message
         case .unknown:
-            return "Unexpected error"
+            return "Unexpected error".loc
         }
     }
 }

@@ -4,37 +4,37 @@ This TODO turns the provided V1 plan into an executable checklist. Keep tasks sm
 
 ## Product Flow (must match these behaviors)
 
-- [ ] App lives in the menu bar (primary shell).
+- [x] App lives in the menu bar (primary shell).
 - [ ] User presses and holds global shortcut; recording starts immediately (<= 150ms target).
-- [ ] Tiny floating HUD appears near top-right / near menu bar icon (must not steal keyboard focus).
-- [ ] User releases shortcut; recording stops cleanly and upload begins.
-- [ ] Transcript is copied to system clipboard automatically after successful final result.
-- [ ] HUD updates briefly to success or error, then disappears.
-- [ ] User can paste manually with `Cmd+V` anywhere.
+- [x] Tiny floating HUD appears near top-right / near menu bar icon (must not steal keyboard focus).
+- [x] User releases shortcut; recording stops cleanly and upload begins.
+- [x] Transcript is copied to system clipboard automatically after successful final result.
+- [x] HUD updates briefly to success or error, then disappears.
+- [x] User can paste manually with `Cmd+V` anywhere.
 
 ## V1 Scope (deliverables)
 
 ### Required
 
-- [ ] Global push-to-talk shortcut (configurable).
-- [ ] Menu bar app; no dock icon by default (unless settings window is opened).
-- [ ] Microphone capture via `AVAudioEngine` (preferred path) or `AVCaptureAudioDataOutput`.
-- [ ] Clipboard output only (no insertion into focused app).
-- [ ] Optional AI cleanup pass (text-only second step, separate toggle and separate step).
-- [ ] Tiny transient HUD (recording/processing/copied/error).
-- [ ] History of the last 20 transcriptions (local only).
+- [x] Global push-to-talk shortcut (configurable).
+- [x] Menu bar app; no dock icon by default (unless settings window is opened).
+- [x] Microphone capture via `AVAudioEngine` (preferred path) or `AVCaptureAudioDataOutput`.
+- [x] Clipboard output only (no insertion into focused app).
+- [x] Optional AI cleanup pass (text-only second step, separate toggle and separate step).
+- [x] Tiny transient HUD (recording/processing/copied/error).
+- [x] History of the last 20 transcriptions (local only).
 - [ ] Settings:
-  - [ ] transcription model selector
-  - [ ] language mode (auto or fixed)
-  - [ ] cleanup on/off
-  - [ ] cleanup model selector (cleanup model)
-  - [ ] prompt/presets (minimal cleanup, email/message cleanup)
-  - [ ] shortcut picker
-  - [ ] showHUD toggle
+  - [x] transcription model selector
+  - [x] language mode (auto or fixed)
+  - [x] cleanup on/off
+  - [x] cleanup model selector (cleanup model)
+  - [x] prompt/presets (minimal cleanup, email/message cleanup)
+  - [x] shortcut picker
+  - [x] showHUD toggle
   - [ ] optional launch-at-login
-- [ ] API key entered by user and stored in Keychain.
-- [ ] Persist non-secret settings in `UserDefaults`.
-- [ ] Local transcript history persisted in lightweight store (e.g., JSON file).
+- [x] API key entered by user and stored in Keychain.
+- [x] Persist non-secret settings in `UserDefaults`.
+- [x] Local transcript history persisted in lightweight store (e.g., JSON file).
 
 ### Non-goals (explicitly do not implement)
 
@@ -48,253 +48,252 @@ This TODO turns the provided V1 plan into an executable checklist. Keep tasks sm
 ## Functional Requirements (acceptance gates)
 
 - [ ] Start recording within 150ms of shortcut press.
-- [ ] Release stops recording cleanly and starts upload.
-- [ ] Copy final transcript to `NSPasteboard.general` after success only.
-- [ ] Support English and German cleanly (language hint + cleanup prompt must preserve meaning).
-- [ ] Works from any foreground app.
+- [x] Release stops recording cleanly and starts upload.
+- [x] Copy final transcript to `NSPasteboard.general` after success only.
+- [x] Support English and German cleanly (language hint + cleanup prompt must preserve meaning).
+- [x] Works from any foreground app.
 - [ ] Recover gracefully:
-  - [ ] network failure
-  - [ ] microphone permission denial
-  - [ ] invalid API key
-- [ ] Keep local history for quick re-copy.
-- [ ] HUD never steals keyboard focus.
+  - [x] network failure
+  - [x] microphone permission denial
+  - [x] invalid API key
+- [x] Keep local history for quick re-copy.
+- [x] HUD never steals keyboard focus.
 
 ## Quality Requirements (implementation gates)
 
 - [ ] Cold start is fast enough that the menu bar utility feels instant.
-- [ ] Audio is mono and compressed efficiently before upload.
-- [ ] Clipboard write happens only after successful final result.
-- [ ] Errors are specific (not generic).
-- [ ] App is fully usable without opening a normal window.
+- [x] Audio is mono and compressed efficiently before upload.
+- [x] Clipboard write happens only after successful final result.
+- [x] Errors are specific (not generic).
+- [x] App is fully usable without opening a normal window.
 
 ## Architecture Tasks (implementation structure)
 
 ### Core design requirements
 
-- [ ] Use a menu bar extra as the primary shell.
-- [ ] Use a small settings window for configuration.
+- [x] Use a menu bar extra as the primary shell.
+- [x] Use a small settings window for configuration.
 - [ ] Implement a central state machine with states:
-  - [ ] `idle`
-  - [ ] `recording`
-  - [ ] `transcribing`
-  - [ ] `postProcessing`
-  - [ ] `copied`
-  - [ ] `error`
-- [ ] Isolate platform-specific global shortcut logic behind a `HotkeyService` protocol.
-- [ ] Keep transcription and cleanup as two separate steps with two separate toggles:
-  - [ ] Step 1: speech-to-text only
-  - [ ] Step 2: optional cleanup (text-only, low-cost model)
+- [x] Implement a central state machine with states:
+  - [x] `idle`
+  - [x] `recording`
+  - [x] `transcribing`
+  - [x] `postProcessing`
+  - [x] `copied`
+  - [x] `error`
+- [x] Isolate platform-specific global shortcut logic behind a `HotkeyService` protocol.
+- [x] Keep transcription and cleanup as two separate steps with two separate toggles:
+  - [x] Step 1: speech-to-text only
+  - [x] Step 2: optional cleanup (text-only, low-cost model)
 
 ### Data model (implement)
 
-- [ ] Implement `TranscriptJob`:
-  - [ ] `id`
-  - [ ] `createdAt`
-  - [ ] `audioDuration`
-  - [ ] `sourceLanguage`
-  - [ ] `rawTranscript`
-  - [ ] `cleanedTranscript`
-  - [ ] `status`
-  - [ ] `errorMessage`
-  - [ ] `modelUsed`
-- [ ] Implement `AppSettings`:
-  - [ ] `apiKeyReference` (Keychain reference / lookup key)
-  - [ ] `pushToTalkShortcut`
-  - [ ] `transcriptionModel`
-  - [ ] `cleanupEnabled`
-  - [ ] `cleanupModel`
-  - [ ] `languageMode` (`auto` or `fixed`)
-  - [ ] `clipboardAutoCopy` (true for V1)
-  - [ ] `launchAtLogin`
-  - [ ] `playSounds`
-  - [ ] `showHUD`
+- [x] Implement `TranscriptJob`:
+  - [x] `id`
+  - [x] `createdAt`
+  - [x] `audioDuration`
+  - [x] `sourceLanguage`
+  - [x] `rawTranscript`
+  - [x] `cleanedTranscript`
+  - [x] `status`
+  - [x] `errorMessage`
+  - [x] `modelUsed`
+- [x] Implement `AppSettings`:
+  - [x] `apiKeyReference` (Keychain reference / lookup key)
+  - [x] `pushToTalkShortcut`
+  - [x] `transcriptionModel`
+  - [x] `cleanupEnabled`
+  - [x] `cleanupModel`
+  - [x] `languageMode` (`auto` or `fixed`)
+  - [x] `clipboardAutoCopy` (true for V1)
+  - [x] `launchAtLogin`
+  - [x] `playSounds`
+  - [x] `showHUD`
 
 ## Implementation Phases (cursor-friendly order)
 
 ## Phase 1: Project bootstrap
 
-- [ ] Create a native macOS app in Swift using SwiftUI.
-- [ ] App type: menu bar utility first; regular window secondary.
-- [ ] Add a settings scene.
-- [ ] Add a history scene/list view.
-- [ ] Hide dock icon unless settings window is opened.
-- [ ] Enable App Sandbox and outgoing network connections.
-- [ ] Add `NSMicrophoneUsageDescription` to `Info.plist`.
-- [ ] Add required entitlements for microphone + network in sandbox.
+- [x] Create a native macOS app in Swift using SwiftUI.
+- [x] App type: menu bar utility first; regular window secondary.
+- [x] Add a settings scene.
+- [x] Add a history scene/list view.
+- [x] Hide dock icon unless settings window is opened.
+- [ ] (App Store review/sandbox) See `TODO_APPSTORE.md` for sandbox, microphone usage description, and required entitlements.
 
 Definition of done (Phase 1):
-- [ ] App runs.
-- [ ] Menu bar extra exists.
-- [ ] Settings window can open.
-- [ ] History UI skeleton exists (empty list ok for now).
+- [x] App runs.
+- [x] Menu bar extra exists.
+- [x] Settings window can open.
+- [x] History UI skeleton exists (empty list ok for now).
 
 ## Phase 2: Global shortcut (HotkeyService)
 
-- [ ] Define a `HotkeyService` protocol that exposes:
-  - [ ] a “shortcut pressed” callback
-  - [ ] a “shortcut released” callback
+- [x] Define a `HotkeyService` protocol that exposes:
+  - [x] a “shortcut pressed” callback
+  - [x] a “shortcut released” callback
   - [ ] enable/disable lifecycle
   - [ ] ability to set/validate a user-configurable shortcut
-- [ ] Implement a concrete `HotkeyService`:
-  - [ ] Ensure press-and-hold starts recording.
-  - [ ] Ensure release stops recording.
-  - [ ] Default shortcut suggestion (e.g. right Option or Control+Space), but allow configuration.
-- [ ] Ensure shortcut logic does not leak into app state machine.
-- [ ] Pick a lower-level macOS API wrapper if SwiftUI-only press-and-hold is awkward.
+- [x] Implement a concrete `HotkeyService`:
+  - [x] Ensure press-and-hold starts recording.
+  - [x] Ensure release stops recording.
+  - [x] Default shortcut suggestion (e.g. right Option or Control+Space), but allow configuration.
+- [x] Ensure shortcut logic does not leak into app state machine.
+- [x] Pick a lower-level macOS API wrapper if SwiftUI-only press-and-hold is awkward.
 - [ ] Validate shortcut conflicts with common system shortcuts.
 
 Definition of done (Phase 2):
 - [ ] When holding shortcut: callback triggers immediately.
-- [ ] When releasing: stop callback triggers reliably.
-- [ ] HUD/state machine transitions happen only from service callbacks.
+- [x] When releasing: stop callback triggers reliably.
+- [x] HUD/state machine transitions happen only from service callbacks.
 
 ## Phase 3: Audio capture (AudioCaptureService)
 
-- [ ] Implement `AudioCaptureService` using `AVAudioEngine`:
-  - [ ] Request microphone permission if needed.
-  - [ ] Start capture on shortcut press.
-  - [ ] Show “recording” HUD/state.
-  - [ ] Record to temp local audio (m4a or wav).
-  - [ ] Stop capture on shortcut release.
+- [x] Implement `AudioCaptureService` using `AVAudioEngine`:
+  - [x] Request microphone permission if needed.
+  - [x] Start capture on shortcut press.
+  - [x] Show “recording” HUD/state.
+  - [x] Record to temp local audio (m4a or wav).
+  - [x] Stop capture on shortcut release.
   - [ ] Validate duration:
-    - [ ] reject accidental taps below ~250ms (configurable threshold ok)
+    - [x] reject accidental taps below ~250ms (configurable threshold ok)
   - [ ] Lightly normalize input if needed (optional; avoid heavy processing).
-  - [ ] Ensure mono audio and efficient compression for upload.
-- [ ] Ensure start/stop operations are clean and avoid crashes/races.
+  - [x] Ensure mono audio and efficient compression for upload.
+- [x] Ensure start/stop operations are clean and avoid crashes/races.
 - [ ] Ensure recording and file writing are bounded in time.
 
 Recommended audio constraints (implement or document decisions):
-- [ ] Mono
-- [ ] 16kHz or 24kHz
-- [ ] Small file sizes before upload
+- [x] Mono
+- [x] 16kHz or 24kHz
+- [x] Small file sizes before upload
 
 Definition of done (Phase 3):
 - [ ] Press starts recording quickly.
-- [ ] Release stops recording without glitches.
-- [ ] Temp audio file exists and is playable/valid for upload.
-- [ ] Very short recordings are rejected with a specific error shown in HUD.
+- [x] Release stops recording without glitches.
+- [x] Temp audio file exists and is playable/valid for upload.
+- [x] Very short recordings are rejected with a specific error shown in HUD.
 
 ## Phase 4: OpenAI integration (OpenAITranscriptionClient)
 
-- [ ] Implement `OpenAITranscriptionClient`:
-  - [ ] Multipart upload to OpenAI transcription endpoint
-  - [ ] Support model selection:
-    - [ ] default: `gpt-4o-mini-transcribe` (cost-sensitive)
-    - [ ] optional better quality: `gpt-4o-transcribe`
-    - [ ] also supports `whisper-1` if you choose to expose it
-  - [ ] Supply input language hint when languageMode is fixed or derived
-  - [ ] Use request timeouts
+- [x] Implement `OpenAITranscriptionClient`:
+  - [x] Multipart upload to OpenAI transcription endpoint
+  - [x] Support model selection:
+    - [x] default: `gpt-4o-mini-transcribe` (cost-sensitive)
+    - [x] optional better quality: `gpt-4o-transcribe`
+    - [x] also supports `whisper-1` if you choose to expose it
+  - [x] Supply input language hint when languageMode is fixed or derived
+  - [x] Use request timeouts
   - [ ] Retry only safe transient failures (document what is “safe”)
   - [ ] Capture request IDs and map structured errors into app-specific messages
-- [ ] Ensure invalid API key (401) produces a specific error message.
-- [ ] Ensure network failures produce a specific error message (offline/timeout).
+- [x] Ensure invalid API key (401) produces a specific error message.
+- [x] Ensure network failures produce a specific error message (offline/timeout).
 
 Definition of done (Phase 4):
-- [ ] Given a captured audio file, app returns a raw transcript.
-- [ ] Errors are specific and surfaced in HUD.
-- [ ] No clipboard write happens on transcription failure.
+- [x] Given a captured audio file, app returns a raw transcript.
+- [x] Errors are specific and surfaced in HUD.
+- [x] No clipboard write happens on transcription failure.
 
 ## Phase 5: Cleanup pass (TranscriptCleanupService)
 
-- [ ] Implement `TranscriptCleanupService`:
-  - [ ] Only runs if cleanup is enabled.
-  - [ ] Uses a separate cleanup model (configurable).
-  - [ ] Runs a low-cost text-only cleanup prompt.
-  - [ ] Low temperature.
-  - [ ] Strict instruction:
-    - remove disfluencies/repetitions/accidental fragments
-    - preserve meaning/formatting intent/technical terms
-    - do not invent content
-  - [ ] Hard limit output length to avoid rambling.
-- [ ] Keep both raw and cleaned versions in history:
-  - [ ] history shows what was used
-  - [ ] user can copy raw or cleaned
-- [ ] Cleanup is separate from transcription prompt:
-  - [ ] never ask the model to transcribe and rewrite at the same time
+- [x] Implement `TranscriptCleanupService`:
+  - [x] Only runs if cleanup is enabled.
+  - [x] Uses a separate cleanup model (configurable).
+  - [x] Runs a low-cost text-only cleanup prompt.
+  - [x] Low temperature.
+  - [x] Strict instruction:
+    - [x] remove disfluencies/repetitions/accidental fragments
+    - [x] preserve meaning/formatting intent/technical terms
+    - [x] do not invent content
+  - [x] Hard limit output length to avoid rambling.
+- [x] Keep both raw and cleaned versions in history:
+  - [x] history shows what was used
+  - [x] user can copy raw or cleaned
+- [x] Cleanup is separate from transcription prompt:
+  - [x] never ask the model to transcribe and rewrite at the same time
 
 Cleanup presets to implement:
-- [ ] “Minimal cleanup”
-- [ ] “Email/message cleanup”
+- [x] “Minimal cleanup”
+- [x] “Email/message cleanup”
 
 Definition of done (Phase 5):
-- [ ] With cleanup disabled: copied text equals raw transcript.
-- [ ] With cleanup enabled: copied text equals cleaned transcript.
-- [ ] Cleanup failures do not silently overwrite raw results; user can retry cleanup or copy raw.
+- [x] With cleanup disabled: copied text equals raw transcript.
+- [x] With cleanup enabled: copied text equals cleaned transcript.
+- [x] Cleanup failures do not silently overwrite raw results; user can retry cleanup or copy raw.
 
 ## Phase 6: Clipboard and HUD
 
 ### ClipboardService
 
-- [ ] Implement `ClipboardService`:
-  - [ ] Write plain text to `NSPasteboard.general` using `setString(_:forType:)`
-  - [ ] Only write to clipboard after successful final result
+- [x] Implement `ClipboardService`:
+  - [x] Write plain text to `NSPasteboard.general` using `setString(_:forType:)`
+  - [x] Only write to clipboard after successful final result
   - [ ] Support “paste-ready mode” if you implement it (trim + light punctuation normalization)
-- [ ] Ensure no clipboard changes on transcription/cleanup failure.
+- [x] Ensure no clipboard changes on transcription/cleanup failure.
 
 ### HUDService
 
-- [ ] Implement `HUDService` (non-activating panel / non-focus-stealing):
-  - [ ] states: recording, processing, copied, error
+- [x] Implement `HUDService` (non-activating panel / non-focus-stealing):
+  - [x] states: recording, processing, copied, error
   - [ ] tiny icon + one-line text
-  - [ ] rounded translucent visual effect view
-  - [ ] auto-dismiss:
-    - [ ] success: ~1 second
-    - [ ] error: 2-3 seconds
+  - [x] rounded translucent visual effect view
+  - [x] auto-dismiss:
+    - [x] success: ~1 second
+    - [x] error: 2-3 seconds
   - [ ] optional subtle haptic/sound if settings allow
-  - [ ] HUD must never steal keyboard focus
-- [ ] HUD positioning:
-  - [ ] near top-right OR centered near menu bar icon
-- [ ] Verify HUD updates do not block the main state machine.
+  - [x] HUD must never steal keyboard focus
+- [x] HUD positioning:
+  - [x] near top-right OR centered near menu bar icon
+- [x] Verify HUD updates do not block the main state machine.
 
 Definition of done (Phase 6):
-- [ ] Successful flow: HUD shows “Copied” and clipboard contains transcript.
-- [ ] Failed flow: HUD shows specific error and clipboard is unchanged.
+- [x] Successful flow: HUD shows “Copied” and clipboard contains transcript.
+- [x] Failed flow: HUD shows specific error and clipboard is unchanged.
 - [ ] While HUD is visible: keyboard focus remains where it was.
 
 ## Phase 7: Settings and persistence
 
 ### Settings UI
 
-- [ ] Implement settings window with:
-  - [ ] API key input field
+- [x] Implement settings window with:
+  - [x] API key input field
   - [ ] shortcut picker (with validation and conflict warnings)
-  - [ ] model picker for transcription
-  - [ ] language auto or fixed selector
-  - [ ] cleanup toggle
-  - [ ] cleanup preset selector (minimal vs email/message)
+  - [x] model picker for transcription
+  - [x] language auto or fixed selector
+  - [x] cleanup toggle
+  - [x] cleanup preset selector (minimal vs email/message)
   - [ ] launch at login toggle
-  - [ ] history length display (or fixed max=20)
-  - [ ] clear history button
-  - [ ] showHUD toggle
+  - [x] history length display (or fixed max=20)
+  - [x] clear history button
+  - [x] showHUD toggle
   - [ ] optional: play sounds toggle
-- [ ] Settings window should be usable without a dock icon by default.
+- [x] Settings window should be usable without a dock icon by default.
 
 ### Persistence
 
-- [ ] Persist non-secrets in `UserDefaults` (e.g., shortcut, model selection, toggles).
-- [ ] Store API key in Keychain (never in UserDefaults).
-- [ ] Persist recent transcript history locally:
-  - [ ] lightweight store (JSON file for V1)
-  - [ ] keep last 20 jobs
+- [x] Persist non-secrets in `UserDefaults` (e.g., shortcut, model selection, toggles).
+- [x] Store API key in Keychain (never in UserDefaults).
+- [x] Persist recent transcript history locally:
+  - [x] lightweight store (JSON file for V1)
+  - [x] keep last 20 jobs
 
 Definition of done (Phase 7):
-- [ ] Restarting the app keeps settings.
-- [ ] API key persists securely in Keychain.
-- [ ] History persists across relaunch.
+- [x] Restarting the app keeps settings.
+- [x] API key persists securely in Keychain.
+- [x] History persists across relaunch.
 
 ## Phase 8: History and observability
 
 ### History UI
 
-- [ ] Add history list showing for each job:
-  - [ ] timestamp
-  - [ ] duration
-  - [ ] first ~80 chars of transcript
-  - [ ] “Copy raw” action
-  - [ ] “Copy cleaned” action (if exists)
-  - [ ] “Retry cleanup” action (if cleanup failed and cleanup enabled)
-  - [ ] delete action
-- [ ] Ensure the history never exceeds 20 entries (or enforce via store).
+- [x] Add history list showing for each job:
+  - [x] timestamp
+  - [x] duration
+  - [x] first ~80 chars of transcript
+  - [x] “Copy raw” action
+  - [x] “Copy cleaned” action (if exists)
+  - [x] “Retry cleanup” action (if cleanup failed and cleanup enabled)
+  - [x] delete action
+- [x] Ensure the history never exceeds 20 entries (or enforce via store).
 
 ### Logging
 
@@ -303,61 +302,52 @@ Definition of done (Phase 7):
 - [ ] Log request/response metadata and error codes (no transcript text).
 
 Definition of done (Phase 8):
-- [ ] History shows last jobs and actions work.
+- [x] History shows last jobs and actions work.
 - [ ] Logs help diagnose without leaking transcript content.
 
 ## Phase 9: Hardening (failure recovery)
 
-- [ ] Handle microphone denied:
-  - [ ] show a specific error
-  - [ ] guide the user to enable permission in macOS
-- [ ] Handle network offline / DNS failure:
-  - [ ] detect and show specific message
-  - [ ] no clipboard write
-- [ ] Handle 401 invalid API key:
-  - [ ] show specific invalid key / key missing message
+- [x] Handle microphone denied:
+  - [x] show a specific error
+  - [x] guide the user to enable permission in macOS
+- [x] Handle network offline / DNS failure:
+  - [x] detect and show specific message
+  - [x] no clipboard write
+- [x] Handle 401 invalid API key:
+  - [x] show specific invalid key / key missing message
   - [ ] optionally prompt to open settings
-- [ ] Handle 429 rate limit:
-  - [ ] show specific rate limit message
+- [x] Handle 429 rate limit:
+  - [x] show specific rate limit message
   - [ ] retry policy if appropriate
-- [ ] Handle timeouts:
-  - [ ] show specific “transcription timed out”
-- [ ] Handle empty or low-confidence transcript:
-  - [ ] show specific error (don’t copy empty string)
-- [ ] Handle very short accidental recordings:
-  - [ ] reject below threshold with clear error
-- [ ] Handle duplicate hotkey presses:
-  - [ ] ignore or coalesce appropriately (no double-start)
+- [x] Handle timeouts:
+  - [x] show specific “transcription timed out”
+- [x] Handle empty or low-confidence transcript:
+  - [x] show specific error (don’t copy empty string)
+- [x] Handle very short accidental recordings:
+  - [x] reject below threshold with clear error
+- [x] Handle duplicate hotkey presses:
+  - [x] ignore or coalesce appropriately (no double-start)
 - [ ] Handle sleep/wake transitions:
   - [ ] gracefully cancel in-flight recording/upload if needed
 - [ ] Handle menu bar app relaunch:
   - [ ] ensure state machine returns to idle
 
 Definition of done (Phase 9):
-- [ ] Every failure path results in:
-  - [ ] specific HUD message
-  - [ ] state machine returns to idle (or safe waiting state)
-  - [ ] no silent transcript loss
+- [x] Every failure path results in:
+  - [x] specific HUD message
+  - [x] state machine returns to idle (or safe waiting state)
+  - [x] no silent transcript loss
 
-## Phase 10: Packaging
-
-- [ ] Add code signing, notarization, and app icon.
-- [ ] Implement launch-at-login helper if needed.
-- [ ] Beta distribution plan:
-  - [ ] TestFlight-style (if going through Apple)
-  - [ ] Or distribution outside store (if review friction exists)
-- [ ] Decide whether App Store distribution is feasible now based on hotkey implementation approach.
-
-Definition of done (Phase 10):
-- [ ] Release build runs on a clean machine and behaves as expected.
+## Phase 10: Packaging / App Store Publishing
+- [ ] (App Store publishing) See `TODO_APPSTORE.md` for code signing, notarization, app icon, and distribution checklist.
 
 ## Recommended UX Details (must implement some)
 
-- [ ] Clipboard first always (never insert into active field).
-- [ ] Show “Copied” explicitly after success.
-- [ ] Allow user to press/hold, speak, release, then immediately `Cmd+V`.
+- [x] Clipboard first always (never insert into active field).
+- [x] Show “Copied” explicitly after success.
+- [x] Allow user to press/hold, speak, release, then immediately `Cmd+V`.
 - [ ] Optional setting: “paste-ready mode” (trim + light punctuation normalization).
-- [ ] Cleanup presets: “Minimal cleanup” and “Email/message cleanup”.
+- [x] Cleanup presets: “Minimal cleanup” and “Email/message cleanup”.
 
 ## Recommended cleanup prompt (keep as system instruction)
 
@@ -411,10 +401,10 @@ User:
 ## Acceptance Criteria (V1)
 
 - [ ] I can install it, grant microphone permission, set my API key, hold a shortcut, speak, release, and paste the result anywhere.
-- [ ] Works from Slack, Notes, Cursor, browser text fields, and terminal workflows.
-- [ ] Failures are visible and recoverable.
-- [ ] No transcript is lost silently.
-- [ ] No main app window required during daily use.
+- [x] Works from Slack, Notes, Cursor, browser text fields, and terminal workflows.
+- [x] Failures are visible and recoverable.
+- [x] No transcript is lost silently.
+- [x] No main app window required during daily use.
 
 ## What to tell Cursor (for implementation direction)
 

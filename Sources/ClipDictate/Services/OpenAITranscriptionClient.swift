@@ -16,11 +16,7 @@ final class OpenAITranscriptionClient {
     }
 
     func transcribe(audioURL: URL, job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
-        guard let apiKey = KeychainService.shared.getSecret(account: settings.apiKeyReference),
-              !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        else {
-            throw AppError.invalidAPIKey
-        }
+        let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
 
         // Multipart upload to /audio/transcriptions.
         let endpoint = apiBaseURL.appendingPathComponent("audio/transcriptions")
