@@ -33,19 +33,6 @@ struct HistoryView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear {
-            ActivationPolicyManager.setDockVisible(true)
-        }
-        .onDisappear {
-            ActivationPolicyManager.setDockVisible(false)
-        }
-        .background(
-            WindowFocusModifier(
-                restorationIdentifier: "clipdictate.history.window",
-                level: .normal
-            )
-            .allowsHitTesting(false)
-        )
     }
 }
 
@@ -67,8 +54,7 @@ private struct HistoryRow: View {
             guard !transcriptPreview.isEmpty else {
                 return job.errorMessage ?? "No transcript captured"
             }
-            if transcriptPreview.count <= 80 { return transcriptPreview }
-            return String(transcriptPreview.prefix(80)) + "…"
+            return transcriptPreview
         }()
 
         let durationText: String? = {
@@ -90,9 +76,10 @@ private struct HistoryRow: View {
 
         VStack(alignment: .leading, spacing: 8) {
             Text(displayText)
-                .lineLimit(2)
+                .lineLimit(nil)
                 .font(.body)
                 .foregroundStyle(transcriptPreview.isEmpty ? .red : .primary)
+                .textSelection(.enabled)
 
             Text(metaText(durationText: durationText))
                 .font(.footnote)

@@ -1,6 +1,7 @@
-# ClipDictate V2 - Step-by-step TODO (moved)
+# ClipDictate V2 - Step-by-step TODO (pointer only)
 
-All App Store publishing work items (subscriptions + fair-usage cap + BYOK + packaging/review checklist) have been consolidated into `TODO_APPSTORE.md`.
+App Store / monetization work lives in **`TODO_APPSTORE.md`**.
 
-If you’re looking for App Store-related tasks, use `TODO_APPSTORE.md` only.
-
+Near-term personal install: **`TODO_LOCAL.md`**.  
+Product V1 checklist: **`TODO_V1_StepByStep.md`**.  
+Cost notes (historical): `COST_ROI_V2.md`.

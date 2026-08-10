@@ -1,12 +1,15 @@
 import Foundation
 
 /// Audio capture placeholder. When hooked up to AVFoundation, it will record mono audio to a temp file.
+@MainActor
 final class MockAudioCaptureService: AudioCaptureService {
     private var startTime: Date?
     private(set) var lastDurationSeconds: TimeInterval = 0
+    var onInputLevel: ((Float) -> Void)?
 
     func startCapture() async throws {
         startTime = Date()
+        onInputLevel?(0)
     }
 
     func stopCaptureAndGetTempFile() async throws -> URL {
@@ -16,6 +19,7 @@ final class MockAudioCaptureService: AudioCaptureService {
 
         let duration = Date().timeIntervalSince(startTime)
         lastDurationSeconds = duration
+        onInputLevel?(0)
 
         // Reject accidental taps.
         guard duration >= 0.25 else {
@@ -29,6 +33,12 @@ final class MockAudioCaptureService: AudioCaptureService {
         // Real capture will write actual audio bytes.
         try Data().write(to: url, options: [.atomic])
         return url
+    }
+
+    func discardCapture() {
+        startTime = nil
+        lastDurationSeconds = 0
+        onInputLevel?(0)
     }
 }
 

@@ -3,7 +3,6 @@ import AppKit
 
 struct MenuBarRootView: View {
     @EnvironmentObject private var appModel: AppModel
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -18,76 +17,104 @@ struct MenuBarRootView: View {
             pressedIndicator
                 .animation(.easeInOut(duration: 0.12), value: uiPhase)
 
-            if let job = appModel.lastJob {
-                let fullTranscript = (job.cleanedTranscript ?? job.rawTranscript ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Last job:")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                if isBusyPhase {
+                    ProgressView()
+                        .controlSize(.small)
+                }
+                Text(statusLineText)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Last job:")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+
+                if case .transcribing = appModel.state {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Transcribing…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if case .postProcessing = appModel.state {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Cleaning up…")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if let job = appModel.lastJob {
+                    let fullTranscript = (job.cleanedTranscript ?? job.rawTranscript ?? "")
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     HStack(alignment: .top) {
                         if !fullTranscript.isEmpty {
-                            Button {
-                                appModel.copyJob(job, preferCleaned: true)
-                            } label: {
-                                Text(fullTranscript)
-                                    .font(.body)
-                                    .lineLimit(nil)
-                                    .multilineTextAlignment(.leading)
-                            }
-                            .buttonStyle(.plain)
+                            Text(fullTranscript)
+                                .font(.body)
+                                .lineLimit(nil)
+                                .multilineTextAlignment(.leading)
+                                .textSelection(.enabled)
                         } else {
                             Text((job.errorMessage ?? "Not enough transcript captured. Try recording a bit longer.").loc)
                                 .font(.footnote)
                                 .foregroundStyle(.red)
                                 .lineLimit(nil)
                                 .multilineTextAlignment(.leading)
+                                .textSelection(.enabled)
                         }
 
-                        if !fullTranscript.isEmpty {
+                        VStack(spacing: 6) {
+                            if !fullTranscript.isEmpty {
+                                Button {
+                                    appModel.copyJob(job, preferCleaned: true)
+                                } label: {
+                                    Image(systemName: "doc.on.doc")
+                                        .font(.system(size: 13))
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Copy best transcript")
+                            }
+
                             Button {
                                 appModel.copyJob(job, preferCleaned: false)
                             } label: {
-                                Image(systemName: "doc.on.doc")
+                                Image(systemName: "doc.on.clipboard")
                                     .font(.system(size: 13))
                             }
                             .buttonStyle(.borderless)
-                            .help("Copy raw transcript")
+                            .help(fullTranscript.isEmpty ? "Copy error message" : "Copy raw transcript")
                         }
                     }
+                } else {
+                    Text("No jobs yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
             }
 
             HStack(spacing: 8) {
                 Button("Settings") {
-                    let settingsID = NSUserInterfaceItemIdentifier("clipdictate.settings.window")
-                    let windows = NSApp.windows
-                    if let existing = windows.first(where: { $0.identifier == settingsID }) {
-                        existing.level = .floating
-                        existing.orderFrontRegardless()
-                        NSApp.activate(ignoringOtherApps: true)
-                    } else {
-                        openWindow(id: "settings")
-                    }
+                    OpenSettingsRouter.openSettings()
                 }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
+                .disabled(isBusyPhase)
+                .opacity(isBusyPhase ? 0.7 : 1.0)
 
                 Button("History") {
-                    let historyID = NSUserInterfaceItemIdentifier("clipdictate.history.window")
-                    let windows = NSApp.windows
-                    if let existing = windows.first(where: { $0.identifier == historyID }) {
-                        existing.level = .normal
-                        existing.orderFrontRegardless()
-                        NSApp.activate(ignoringOtherApps: true)
-                    } else {
-                        openWindow(id: "history")
-                    }
+                    AppDelegate.shared?.presentHistory()
                 }
                 .buttonStyle(.bordered)
                 .frame(maxWidth: .infinity)
+                .disabled(isBusyPhase)
+                .opacity(isBusyPhase ? 0.7 : 1.0)
                 
                 Button("Quit") {
+                    appModel.prepareForTeardown(hideHUD: true)
                     NSApp.terminate(nil)
                 }
                 .buttonStyle(.bordered)
@@ -102,11 +129,20 @@ struct MenuBarRootView: View {
     @ViewBuilder
     private var pressedIndicator: some View {
         let isRecording = uiPhase == .recording
-        let isError = uiPhase == .error
-        let title = (isRecording ? "Recording" : (isError ? "Error" : "Ready")).loc
+        let title: String = switch uiPhase {
+        case .idle: "Ready".loc
+        case .recording: "Recording".loc
+        case .transcribing: "Transcribing".loc
+        case .postProcessing: "Cleaning up".loc
+        case .copied: "Copied".loc
+        case .error: "Error".loc
+        }
         let subtitle: String = {
             if isRecording { return "Release to transcribe".loc }
-            if isError { return appModel.state.description }
+            if uiPhase == .transcribing { return "Please wait while audio is processed.".loc }
+            if uiPhase == .postProcessing { return "Please wait while text cleanup runs.".loc }
+            if uiPhase == .copied { return "Ready to paste with Cmd+V.".loc }
+            if uiPhase == .error { return appModel.state.description }
             return ("Hold ".loc + hotkeyInstructionText())
         }()
 
@@ -138,12 +174,17 @@ struct MenuBarRootView: View {
                     .stroke(isRecording ? Color.red.opacity(0.65) : Color.secondary.opacity(0.2), lineWidth: 1)
             )
             .onTapGesture {
+                // Ignore non-left-click interactions (e.g. right-click/context click).
+                if let event = NSApp.currentEvent, event.type == .rightMouseUp || event.type == .rightMouseDown {
+                    return
+                }
+
                 // Manual recording is integrated into the main recording pill:
                 // - tap "Ready" to start
                 // - tap "Recording" to stop + transcribe
                 if isRecording {
                     Task { await appModel.handleManualReleasedForDebug() }
-                } else if uiPhase == .idle {
+                } else if uiPhase == .idle || uiPhase == .copied || uiPhase == .error {
                     Task { await appModel.handleManualPressedForDebug() }
                 }
             }
@@ -168,6 +209,26 @@ private extension MenuBarRootView {
         case .postProcessing: return .postProcessing
         case .copied: return .copied
         case .error: return .error
+        }
+    }
+
+    var isBusyPhase: Bool {
+        switch uiPhase {
+        case .recording, .transcribing, .postProcessing:
+            return true
+        case .idle, .copied, .error:
+            return false
+        }
+    }
+
+    var statusLineText: String {
+        switch uiPhase {
+        case .idle: return "Ready".loc
+        case .recording: return "Recording in progress".loc
+        case .transcribing: return "Transcribing audio…".loc
+        case .postProcessing: return "Applying cleanup…".loc
+        case .copied: return "Copied to clipboard".loc
+        case .error: return "Last action ended with an error".loc
         }
     }
 

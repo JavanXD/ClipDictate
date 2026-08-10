@@ -1,0 +1,47 @@
+import XCTest
+@testable import ClipDictate
+
+final class AppErrorTests: XCTestCase {
+    func testCodesAreStable() {
+        XCTAssertEqual(AppError.recordingTooShort.code, "recording_too_short")
+        XCTAssertEqual(AppError.invalidAPIKey.code, "invalid_api_key")
+        XCTAssertEqual(AppError.insufficientQuota(detail: nil).code, "insufficient_quota")
+        XCTAssertEqual(AppError.rateLimited(detail: nil).code, "rate_limited")
+        XCTAssertEqual(AppError.inputMonitoringDenied.code, "input_monitoring_denied")
+        XCTAssertEqual(AppError.emptyTranscript.code, "empty_transcript")
+    }
+
+    func testHUDMessagesStayShort() {
+        let cases: [AppError] = [
+            .recordingTooShort,
+            .invalidAPIKey,
+            .microphoneDenied(underlying: nil),
+            .networkFailure(underlying: nil),
+            .inputMonitoringDenied,
+            .rateLimited(detail: String(repeating: "x", count: 200)),
+            .insufficientQuota(detail: String(repeating: "y", count: 200)),
+            .transcriptionFailed(message: "long detail that should not appear in HUD"),
+        ]
+        for error in cases {
+            XCTAssertLessThanOrEqual(
+                error.hudMessage.count,
+                48,
+                "HUD message too long for \(error.code): \(error.hudMessage)"
+            )
+        }
+    }
+
+    func testUserFacingMentionsSettingsForPermissions() {
+        XCTAssertTrue(AppError.invalidAPIKey.userFacingMessage.localizedCaseInsensitiveContains("settings")
+            || AppError.invalidAPIKey.userFacingMessage.localizedCaseInsensitiveContains("key"))
+        XCTAssertTrue(AppError.microphoneDenied(underlying: nil).userFacingMessage.localizedCaseInsensitiveContains("settings"))
+        XCTAssertTrue(AppError.inputMonitoringDenied.userFacingMessage.localizedCaseInsensitiveContains("settings"))
+    }
+
+    func testQuotaMessageMentionsBillingNotChatGPTPlus() {
+        let message = AppError.insufficientQuota(detail: nil).userFacingMessage
+        XCTAssertTrue(message.localizedCaseInsensitiveContains("billing") || message.localizedCaseInsensitiveContains("quota"))
+        XCTAssertTrue(message.localizedCaseInsensitiveContains("chatgpt plus") == false
+            || message.localizedCaseInsensitiveContains("not a chatgpt"))
+    }
+}

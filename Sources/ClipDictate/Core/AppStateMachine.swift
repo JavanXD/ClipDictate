@@ -1,5 +1,7 @@
 import Foundation
 import SwiftUI
+import Combine
+import AppKit
 
 /// Central state machine for the V1 workflow.
 enum AppWorkflowState {
@@ -33,6 +35,19 @@ final class AppModel: ObservableObject {
     private let hudService: HUDService
     private var hasStartedHotkey = false
     private var stateResetTask: Task<Void, Never>?
+    private var recordingAutoStopTask: Task<Void, Never>?
+    private var workflowTask: Task<Void, Never>?
+    private var modelRefreshTask: Task<Void, Never>?
+    private var modelRefreshGeneration: UInt64 = 0
+    /// Monotonic session id so press/release/permission races cannot act on stale capture.
+    private var captureSessionID: UInt64 = 0
+    /// True while `startCapture` is awaiting mic permission / recorder start.
+    private var isStartingCapture = false
+    /// If release arrives during start, finish that session as soon as capture is ready.
+    private var pendingReleaseSessionID: UInt64?
+    private let maxRecordingDurationSeconds: TimeInterval = 30
+    private var cancellables: Set<AnyCancellable> = []
+    private var didRegisterLifecycleObservers = false
 
     enum ModelAvailabilityState: Equatable {
         case idle
@@ -70,7 +85,23 @@ final class AppModel: ObservableObject {
         self.correctionService = correctionService
         self.openAIModelsClient = openAIModelsClient
         self.clipboardService = clipboardService
-        self.hudService = hudService ?? TransientHUDService(showEnabled: { resolvedSettingsStore.settings.showHUD })
+        self.hudService = hudService ?? TransientHUDService(
+            showEnabled: { resolvedSettingsStore.settings.showHUD },
+            playSoundsEnabled: { resolvedSettingsStore.settings.playSounds }
+        )
+
+        self.audioCaptureService.onInputLevel = { [weak self] level in
+            self?.hudService.updateRecordingLevel(level)
+        }
+
+        // Forward nested store updates so views bound to AppModel refresh immediately.
+        resolvedSettingsStore.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        resolvedHistoryStore.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         // Ensure global hotkey listening starts even if the popover isn't opened.
         DispatchQueue.main.async { [weak self] in
@@ -82,7 +113,8 @@ final class AppModel: ObservableObject {
     /// This keeps the model pickers relevant per-account.
     @MainActor
     func refreshModelAvailabilityIfPossible() {
-        Task { await refreshModelAvailabilityIfPossibleAsync() }
+        modelRefreshTask?.cancel()
+        modelRefreshTask = Task { await refreshModelAvailabilityIfPossibleAsync() }
     }
 
     /// Verifies the API key by calling `/v1/models` and updates `available*Models`.
@@ -97,6 +129,9 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshModelAvailabilityIfPossibleAsync() async {
+        modelRefreshGeneration &+= 1
+        let generation = modelRefreshGeneration
+
         let candidatesTranscription = [
             "gpt-4o-mini-transcribe",
             "gpt-4o-transcribe",
@@ -108,13 +143,20 @@ final class AppModel: ObservableObject {
         ]
 
         let apiKeyReference = settingsStore.settings.apiKeyReference
-        guard !apiKeyReference.isEmpty else { return }
+        guard !apiKeyReference.isEmpty else {
+            guard generation == modelRefreshGeneration else { return }
+            availableTranscriptionModels = []
+            availableCleanupModels = []
+            modelAvailabilityState = .idle
+            return
+        }
 
         modelAvailabilityState = .loading
 
         do {
             let apiKey = try APIKeyResolver.resolve(reference: apiKeyReference)
             let ids = try await openAIModelsClient.listModels(apiKey: apiKey)
+            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
 
             availableTranscriptionModels = candidatesTranscription.filter { ids.contains($0) }
             availableCleanupModels = candidatesCleanup.filter { ids.contains($0) }
@@ -134,20 +176,23 @@ final class AppModel: ObservableObject {
 
             modelAvailabilityState = .ready
         } catch let appError as AppError {
+            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
             modelAvailabilityState = .error(appError.userFacingMessage)
         } catch {
+            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
             modelAvailabilityState = .error("Could not load available models.")
         }
     }
 
     func start() {
+        registerLifecycleObserversIfNeeded()
+        syncLaunchAtLoginFromSystem()
+
         guard !hasStartedHotkey else { return }
         hasStartedHotkey = true
 
-        // Real global hotkey wiring comes in Phase 2.
-        // This scaffold exposes a manual trigger in the menu for now.
         let shortcut = HotkeyShortcut.parse(from: settingsStore.settings.pushToTalkShortcut)
-        inputMonitoringState = .unknown
+        refreshInputMonitoringState()
         hotkeyService.startListening(
             shortcut: shortcut,
             onPressed: { [weak self] in
@@ -166,20 +211,39 @@ final class AppModel: ObservableObject {
                         self?.inputMonitoringState = .denied
                     }
                     self?.state = .error(error)
-                    self?.hudService.showError(error.userFacingMessage)
+                    self?.hudService.showError(error.hudMessage)
+                    self?.maybePromptOpenSettings(for: error)
                 }
             }
         )
 
-        // If setup did not synchronously report a denial, treat it as available.
-        if inputMonitoringState == .unknown {
-            inputMonitoringState = .granted
+        // Tap create succeeded → treat as granted unless TCC later disables it.
+        if inputMonitoringState != .denied {
+            inputMonitoringState = Permissions.hasInputMonitoringAccess() ? .granted : .denied
         }
     }
 
+    /// Re-check Input Monitoring TCC and update Settings UI status.
+    func refreshInputMonitoringState() {
+        inputMonitoringState = Permissions.hasInputMonitoringAccess() ? .granted : .denied
+    }
+
     func stop() {
+        prepareForTeardown(hideHUD: true)
+    }
+
+    /// Cancels in-flight capture/network work and returns UI to a safe idle state.
+    func prepareForTeardown(hideHUD: Bool = true) {
         hotkeyService.stopListening()
         hasStartedHotkey = false
+        cancelInFlightWork(reason: "teardown", hideHUD: hideHUD)
+        switch state {
+        case .recording, .transcribing, .postProcessing, .copied, .error:
+            state = .idle
+            AppLogger.info("state=idle source=teardown")
+        case .idle:
+            break
+        }
     }
 
     /// Dev/UI convenience: resets workflow to idle without touching history.
@@ -200,7 +264,7 @@ final class AppModel: ObservableObject {
         else { return }
 
         do {
-            try clipboardService.copyPlainTextToSystemClipboard(text)
+            try copyToClipboard(text)
             hudService.showCopied()
         } catch {
             hudService.showError("Clipboard copy failed".loc)
@@ -227,51 +291,174 @@ final class AppModel: ObservableObject {
     }
 
     private func handlePressed() async {
-        guard case .idle = state else { return }
-        // Prevent starting a recording when no API key can be resolved.
-        guard hasResolvableAPIKey() else {
-            let error = AppError.invalidAPIKey
-            state = .error(error)
-            hudService.showError(error.userFacingMessage)
+        // Allow immediate re-start after transient states like `.error` / `.copied`
+        // even while HUD is still visible.
+        switch state {
+        case .recording, .transcribing, .postProcessing:
+            return
+        case .idle, .copied, .error:
+            break
+        }
+
+        // Preflight: don't start mic if no API key is configured.
+        let apiKeyReference = settingsStore.settings.apiKeyReference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !apiKeyReference.isEmpty else {
+            let appError = AppError.invalidAPIKey
+            state = .error(appError)
+            AppLogger.error("state=error source=recording_preflight code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
             return
         }
 
+        stateResetTask?.cancel()
+        stateResetTask = nil
+        cancelRecordingAutoStop()
+
+        captureSessionID &+= 1
+        let sessionID = captureSessionID
+        pendingReleaseSessionID = nil
+        isStartingCapture = true
         state = .recording
+        AppLogger.info("state=recording session=\(sessionID)")
         hudService.showRecording()
 
         do {
             try await audioCaptureService.startCapture()
+
+            // Session superseded (teardown / newer press) while awaiting permission.
+            guard sessionID == captureSessionID else {
+                audioCaptureService.discardCapture()
+                isStartingCapture = false
+                return
+            }
+
+            isStartingCapture = false
+
+            // Release arrived during permission/start — finish that session now.
+            if pendingReleaseSessionID == sessionID {
+                pendingReleaseSessionID = nil
+                await beginTranscribeFromRecording(sessionID: sessionID, source: "recording_released_deferred")
+                return
+            }
+
+            scheduleRecordingAutoStop()
+        } catch is CancellationError {
+            guard sessionID == captureSessionID else { return }
+            isStartingCapture = false
+            audioCaptureService.discardCapture()
+            state = .idle
+            hudService.hide()
+            AppLogger.info("state=idle source=recording_start_cancelled")
         } catch let appError as AppError {
+            guard sessionID == captureSessionID else { return }
+            isStartingCapture = false
+            pendingReleaseSessionID = nil
+            audioCaptureService.discardCapture()
             state = .error(appError)
-            hudService.showError(appError.userFacingMessage)
+            AppLogger.error("state=error source=recording_start code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            appendErrorJob(appError, duration: nil)
+            cancelRecordingAutoStop()
             scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
         } catch {
+            guard sessionID == captureSessionID else { return }
+            isStartingCapture = false
+            pendingReleaseSessionID = nil
+            audioCaptureService.discardCapture()
             let appError = AppError.microphoneDenied(underlying: error)
             state = .error(appError)
-            hudService.showError(appError.userFacingMessage)
+            AppLogger.error("state=error source=recording_start code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            appendErrorJob(appError, duration: nil)
+            cancelRecordingAutoStop()
             scheduleResetToIdle(after: 3.0)
-        }
-    }
-
-    private func hasResolvableAPIKey() -> Bool {
-        do {
-            let key = try APIKeyResolver.resolve(reference: settingsStore.settings.apiKeyReference)
-            return !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        } catch {
-            return false
         }
     }
 
     private func handleReleased() async {
         guard case .recording = state else { return }
-        state = .transcribing
 
+        let sessionID = captureSessionID
+        if isStartingCapture {
+            // Capture still starting (often mic permission dialog). Defer stop until ready.
+            pendingReleaseSessionID = sessionID
+            AppLogger.info("recording_release_deferred session=\(sessionID)")
+            return
+        }
+
+        await beginTranscribeFromRecording(sessionID: sessionID, source: "recording_released")
+    }
+
+    private func handleRecordingTimeout() async {
+        guard case .recording = state else { return }
+        guard !isStartingCapture else { return }
+        await beginTranscribeFromRecording(sessionID: captureSessionID, source: "recording_timeout")
+    }
+
+    private func beginTranscribeFromRecording(sessionID: UInt64, source: String) async {
+        guard sessionID == captureSessionID else { return }
+        guard case .recording = state else { return }
+
+        cancelRecordingAutoStop()
+        state = .transcribing
+        AppLogger.info("state=transcribing source=\(source) session=\(sessionID)")
+
+        workflowTask?.cancel()
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.stopCaptureAndTranscribe(sessionID: sessionID)
+        }
+        workflowTask = task
+        await task.value
+    }
+
+    private func scheduleRecordingAutoStop() {
+        cancelRecordingAutoStop()
+
+        let seconds = maxRecordingDurationSeconds
+        guard seconds > 0 else { return }
+        let nanos = UInt64(seconds * 1_000_000_000)
+        let sessionID = captureSessionID
+
+        recordingAutoStopTask = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: nanos)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await self?.handleRecordingTimeoutIfCurrent(sessionID: sessionID)
+        }
+    }
+
+    private func handleRecordingTimeoutIfCurrent(sessionID: UInt64) async {
+        guard sessionID == captureSessionID else { return }
+        await handleRecordingTimeout()
+    }
+
+    private func cancelRecordingAutoStop() {
+        recordingAutoStopTask?.cancel()
+        recordingAutoStopTask = nil
+    }
+
+    private func stopCaptureAndTranscribe(sessionID: UInt64) async {
         var job: TranscriptJob?
 
         do {
+            try Task.checkCancellation()
+            guard sessionID == captureSessionID else { return }
+
             let audioURL = try await audioCaptureService.stopCaptureAndGetTempFile()
             defer { try? FileManager.default.removeItem(at: audioURL) }
+
+            try Task.checkCancellation()
+            guard sessionID == captureSessionID else { return }
+
+            let durationString = String(format: "%.3f", audioCaptureService.lastDurationSeconds)
+            AppLogger.info("audio_captured duration_s=\(durationString)")
             hudService.showProcessing("Transcribing…")
 
             var workingJob = TranscriptJob(
@@ -284,16 +471,30 @@ final class AppModel: ObservableObject {
                 errorMessage: nil
             )
             job = workingJob
-            lastJob = workingJob
 
             workingJob = try await transcriptionClient.transcribe(audioURL: audioURL, job: workingJob, settings: settingsStore.settings)
+            try Task.checkCancellation()
+            guard sessionID == captureSessionID else { return }
             job = workingJob
 
             if settingsStore.settings.cleanupEnabled {
                 state = .postProcessing
+                AppLogger.info("state=postProcessing source=cleanup_enabled")
                 hudService.showProcessing("Cleaning up…")
-                workingJob = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
-                job = workingJob
+                do {
+                    workingJob = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
+                    try Task.checkCancellation()
+                    guard sessionID == captureSessionID else { return }
+                    job = workingJob
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    // Cleanup is optional relative to the raw transcript — fall back so the user still gets text.
+                    AppLogger.error("cleanup_fallback source=transcribe_flow reason=\((error as? AppError)?.code ?? "unknown")")
+                    workingJob.cleanedTranscript = nil
+                    workingJob.errorMessage = nil
+                    job = workingJob
+                }
             }
 
             // Local deterministic corrections ("memory").
@@ -321,12 +522,13 @@ final class AppModel: ObservableObject {
                 throw AppError.emptyTranscript
             }
 
-            try clipboardService.copyPlainTextToSystemClipboard(trimmedFinalString)
+            try copyToClipboard(trimmedFinalString)
             hudService.showCopied()
 
             workingJob.status = .copied
             workingJob.errorMessage = nil
             historyStore.append(job: workingJob, keepLast: settingsStore.settings.historyLength)
+            AppLogger.info("state=copied job_status=\(workingJob.status.rawValue)")
 
             lastJob = workingJob
             job = workingJob
@@ -334,26 +536,42 @@ final class AppModel: ObservableObject {
             scheduleResetToIdle(after: 1.2)
 
             // Transient HUD auto-dismiss happens in the HUD service.
+        } catch is CancellationError {
+            AppLogger.info("transcribe_flow_cancelled session=\(sessionID)")
+            audioCaptureService.discardCapture()
+            if sessionID == captureSessionID {
+                switch state {
+                case .transcribing, .postProcessing, .recording:
+                    state = .idle
+                    hudService.hide()
+                default:
+                    break
+                }
+            }
         } catch let appError as AppError {
+            guard sessionID == captureSessionID else { return }
             state = .error(appError)
+            AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
 
             if var existingJob = job {
                 existingJob.status = .error
                 existingJob.errorMessage = appError.userFacingMessage
                 lastJob = existingJob
-
-                // If we already have raw transcription, keep it in history so the user can copy raw
-                // (and retry cleanup if enabled).
-                if existingJob.rawTranscript != nil {
-                    _ = historyStore.upsert(job: existingJob, keepLast: settingsStore.settings.historyLength)
-                }
+                _ = historyStore.upsert(job: existingJob, keepLast: settingsStore.settings.historyLength)
+            } else {
+                appendErrorJob(appError, duration: audioCaptureService.lastDurationSeconds)
             }
 
-            hudService.showError(appError.userFacingMessage)
+            hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
         } catch {
-            state = .error(.unknown(underlying: error))
-            hudService.showError("Unexpected error".loc)
+            guard sessionID == captureSessionID else { return }
+            let appError = AppError.unknown(underlying: error)
+            state = .error(appError)
+            AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
+            appendErrorJob(appError, duration: audioCaptureService.lastDurationSeconds)
+            hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
         }
     }
@@ -361,12 +579,20 @@ final class AppModel: ObservableObject {
     /// Re-runs only the cleanup step for an existing history job.
     /// Used when cleanup fails after transcription succeeded.
     func retryCleanup(for job: TranscriptJob) async {
-        guard case .idle = state else { return }
+        switch state {
+        case .idle, .copied, .error:
+            break
+        case .recording, .transcribing, .postProcessing:
+            return
+        }
         guard settingsStore.settings.cleanupEnabled else { return }
 
         guard let raw = job.rawTranscript,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return }
+
+        stateResetTask?.cancel()
+        stateResetTask = nil
 
         state = .postProcessing
         hudService.showProcessing("Cleaning up…")
@@ -400,7 +626,7 @@ final class AppModel: ObservableObject {
                 throw AppError.emptyTranscript
             }
 
-            try clipboardService.copyPlainTextToSystemClipboard(trimmedFinalString)
+            try copyToClipboard(trimmedFinalString)
             hudService.showCopied()
 
             workingJob.status = .copied
@@ -408,15 +634,20 @@ final class AppModel: ObservableObject {
             _ = historyStore.upsert(job: workingJob, keepLast: settingsStore.settings.historyLength)
             lastJob = workingJob
             state = .copied
+            AppLogger.info("state=copied source=retry_cleanup")
             scheduleResetToIdle(after: 1.2)
         } catch let appError as AppError {
+            // Critical: leave `.postProcessing` so hotkey / UI are not stuck forever.
             workingJob.status = .error
             workingJob.errorMessage = appError.userFacingMessage
             lastJob = workingJob
             _ = historyStore.upsert(job: workingJob, keepLast: settingsStore.settings.historyLength)
+            state = .error(appError)
+            AppLogger.error("state=error source=retry_cleanup code=\(appError.code)")
 
-            hudService.showError(appError.userFacingMessage)
+            hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
         } catch {
             state = .error(.unknown(underlying: error))
             hudService.showError("Unexpected error".loc)
@@ -424,12 +655,117 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private func copyToClipboard(_ text: String) throws {
+        let output: String
+        if settingsStore.settings.pasteReadyMode {
+            output = PasteReadyNormalizer.normalize(text)
+        } else {
+            output = text
+        }
+        try clipboardService.copyPlainTextToSystemClipboard(output)
+    }
+
+    private func maybePromptOpenSettings(for error: AppError) {
+        switch error {
+        case .invalidAPIKey, .insufficientQuota:
+            NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)
+        case .inputMonitoringDenied:
+            NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)
+            Permissions.requestInputMonitoringAccess()
+            Permissions.openInputMonitoringSettings()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                Permissions.revealApplicationBundle()
+            }
+        case .microphoneDenied:
+            NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)
+            Permissions.openMicrophoneSettings()
+        default:
+            break
+        }
+    }
+
+    private func registerLifecycleObserversIfNeeded() {
+        guard !didRegisterLifecycleObservers else { return }
+        didRegisterLifecycleObservers = true
+
+        let workspace = NSWorkspace.shared.notificationCenter
+        workspace.addObserver(
+            forName: NSWorkspace.willSleepNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleSystemSleep()
+            }
+        }
+        workspace.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.handleSystemWake()
+            }
+        }
+        NotificationCenter.default.addObserver(
+            forName: NSApplication.willTerminateNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                self?.prepareForTeardown(hideHUD: true)
+            }
+        }
+    }
+
+    private func handleSystemSleep() {
+        AppLogger.info("lifecycle=will_sleep state_cancel")
+        prepareForTeardown(hideHUD: true)
+    }
+
+    private func handleSystemWake() {
+        AppLogger.info("lifecycle=did_wake restart_hotkey")
+        // Ensure we are not stuck in a busy UI state after sleep cancelled mid-flight.
+        prepareForTeardown(hideHUD: true)
+        hotkeyService.resetHoldState()
+        restartHotkeyFromCurrentSettings()
+    }
+
+    private func cancelInFlightWork(reason: String, hideHUD: Bool = true) {
+        AppLogger.info("workflow_cancel reason=\(reason)")
+        cancelRecordingAutoStop()
+        stateResetTask?.cancel()
+        stateResetTask = nil
+        workflowTask?.cancel()
+        workflowTask = nil
+        modelRefreshTask?.cancel()
+        pendingReleaseSessionID = nil
+        isStartingCapture = false
+        captureSessionID &+= 1
+        audioCaptureService.discardCapture()
+        hotkeyService.resetHoldState()
+        if hideHUD {
+            hudService.hide()
+        }
+    }
+
+    private func syncLaunchAtLoginFromSystem() {
+        let systemEnabled = LaunchAtLoginService.isEnabled
+        if settingsStore.settings.launchAtLogin != systemEnabled {
+            settingsStore.update { $0.launchAtLogin = systemEnabled }
+        }
+    }
+
     private func scheduleResetToIdle(after seconds: Double) {
         stateResetTask?.cancel()
         stateResetTask = Task { @MainActor in
             let nanos = UInt64(seconds * 1_000_000_000)
-            try? await Task.sleep(nanoseconds: nanos)
-            guard Task.isCancelled == false else { return }
+            do {
+                try await Task.sleep(nanoseconds: nanos)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
             // Only reset if we haven't moved to another state since scheduling.
             switch state {
             case .copied, .error:
@@ -439,5 +775,18 @@ final class AppModel: ObservableObject {
             }
         }
     }
-}
 
+    private func appendErrorJob(_ appError: AppError, duration: TimeInterval?) {
+        let errorJob = TranscriptJob(
+            audioDuration: duration,
+            sourceLanguage: settingsStore.settings.languageMode == .fixed ? settingsStore.settings.fixedLanguage.rawValue : "auto",
+            status: .error,
+            modelUsed: settingsStore.settings.transcriptionModel,
+            rawTranscript: nil,
+            cleanedTranscript: nil,
+            errorMessage: appError.userFacingMessage
+        )
+        historyStore.append(job: errorJob, keepLast: settingsStore.settings.historyLength)
+        lastJob = errorJob
+    }
+}

@@ -1,11 +1,13 @@
 import SwiftUI
 import AVFoundation
 import AppKit
+import ServiceManagement
 
 struct SettingsView: View {
     @EnvironmentObject private var appModel: AppModel
 
     @State private var apiKeyDraft: String = ""
+    @State private var hasStoredAPIKey: Bool = false
     @State private var apiKeyStatus: String?
     @State private var micPermission = AVAudioApplication.shared.recordPermission
 
@@ -27,7 +29,7 @@ struct SettingsView: View {
     }
 
     private var hasAPIKey: Bool {
-        !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        hasStoredAPIKey || !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -36,7 +38,8 @@ struct SettingsView: View {
                 SettingsCard(
                     systemImage: "checkmark.seal.fill",
                     title: "Setup",
-                    description: "Complete these 3 steps to start dictating."
+                    description: "Complete these 3 steps to start dictating.",
+                    bodyLeadingInset: 0
                 ) {
                     VStack(alignment: .leading, spacing: 10) {
                         StepRow(
@@ -57,10 +60,26 @@ struct SettingsView: View {
                             title: "Input Monitoring",
                             statusText: inputMonitoringStatusText,
                             systemStatusImage: "lock.open",
-                            isComplete: appModel.inputMonitoringState == .granted
+                            isComplete: appModel.inputMonitoringState == .granted,
+                            accessoryActionTitle: "Open Input Monitoring",
+                            accessoryAction: { openInputMonitoringPrivacy() }
                         ) {
-                            Button("Privacy & Security") { openPrivacyAndSecurity() }
-                                .buttonStyle(.borderless)
+                            if appModel.inputMonitoringState != .granted {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Button("Request access") {
+                                        requestInputMonitoringAccess()
+                                    }
+                                    .buttonStyle(.bordered)
+                                    Button("Reveal ClipDictate.app") {
+                                        Permissions.revealApplicationBundle()
+                                    }
+                                    .buttonStyle(.borderless)
+                                    Text("If ClipDictate is missing from the list, click “+” in that pane and choose the revealed app.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
                         }
 
                         StepRow(
@@ -82,13 +101,17 @@ struct SettingsView: View {
                 SettingsCard(
                     systemImage: "key.fill",
                     title: "API key",
-                    description: "Needed to use transcription and optional cleanup."
+                    description: "Stored encrypted on this Mac (no Keychain prompts). Needed for transcription and cleanup."
                 ) {
                     SecureField("OpenAI API key", text: $apiKeyDraft)
 
                     HStack {
                         Button("Save") { saveApiKey() }
                             .buttonStyle(.borderedProminent)
+                        if hasStoredAPIKey {
+                            Button("Remove saved key") { removeSavedApiKey() }
+                                .buttonStyle(.bordered)
+                        }
                         if let apiKeyStatus {
                             Text(apiKeyStatus)
                                 .font(.footnote)
@@ -129,7 +152,7 @@ struct SettingsView: View {
                             }
 
                         Text(
-                            appModel.settingsStore.settings.autoMode
+                            autoModeDraft
                             ? "Advanced options are hidden. Disable Auto mode to tune shortcut, language, models, cleanup, memory, and history.".loc
                             : "Advanced options are visible below.".loc
                         )
@@ -138,197 +161,238 @@ struct SettingsView: View {
                     }
                 }
 
-                if !appModel.settingsStore.settings.autoMode {
-                SettingsCard(
-                    systemImage: "keyboard",
-                    title: "Shortcut",
-                    description: "Press and hold to record. Release to transcribe."
-                ) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Current: ".loc + currentHotkey.userLabel())
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-
-                        Picker("Shortcut", selection: shortcutBinding) {
-                            Text("Control + Space (hold)").tag(HotkeyShortcut.Preset.controlSpaceHold.rawValue)
-                            Text("Option + Space (hold)").tag(HotkeyShortcut.Preset.optionSpaceHold.rawValue)
-
-                            let current = appModel.settingsStore.settings.pushToTalkShortcut
-                            let isPreset =
-                                current == HotkeyShortcut.Preset.controlSpaceHold.rawValue ||
-                                current == HotkeyShortcut.Preset.optionSpaceHold.rawValue
-                            if !isPreset {
-                                Text("Custom: \(currentHotkey.userLabel())")
-                                    .tag(current)
-                            }
-                        }
-                        .onChange(of: appModel.settingsStore.settings.pushToTalkShortcut) { _, _ in
-                            appModel.restartHotkeyFromCurrentSettings()
-                        }
-
-                        Text("Requires Input Monitoring permission.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-
-                        if !hasAPIKey {
-                            Text("Save an API key to enable transcription.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        ShortcutPickerCustomCapture(hasAPIKey: hasAPIKey, onCapture: { captured in
-                            appModel.settingsStore.update { settings in
-                                settings.pushToTalkShortcut = captured.settingString()
-                            }
-                        })
-                    }
-                }
-
-                SettingsCard(
-                    systemImage: "globe",
-                    title: "Language",
-                    description: "Auto detects the language. Fixed always uses the language you choose."
-                ) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Picker("Language mode", selection: languageModeBinding) {
-                            Text("Auto").tag(LanguageMode.auto)
-                            Text("Fixed").tag(LanguageMode.fixed)
-                        }
-                        .pickerStyle(.segmented)
-
-                        Picker("Fixed language", selection: fixedLanguageBinding) {
-                            Text("English").tag(FixedLanguage.english)
-                            Text("German").tag(FixedLanguage.german)
-                            Text("French").tag(FixedLanguage.french)
-                            Text("Spanish").tag(FixedLanguage.spanish)
-                            Text("Italian").tag(FixedLanguage.italian)
-                            Text("Portuguese").tag(FixedLanguage.portuguese)
-                            Text("Dutch").tag(FixedLanguage.dutch)
-                            Text("Polish").tag(FixedLanguage.polish)
-                            Text("Turkish").tag(FixedLanguage.turkish)
-                            Text("Japanese").tag(FixedLanguage.japanese)
-                            Text("Korean").tag(FixedLanguage.korean)
-                            Text("Chinese").tag(FixedLanguage.chinese)
-                        }
-                        .pickerStyle(.menu)
-                        .disabled(appModel.settingsStore.settings.languageMode != .fixed)
-                        .opacity(appModel.settingsStore.settings.languageMode == .fixed ? 1 : 0.6)
-
-                        Text(
-                            appModel.settingsStore.settings.languageMode == .fixed
-                            ? "Fixed mode forces transcription to use this language hint.".loc
-                            : "Auto mode does not require a manual language selection.".loc
-                        )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    }
-                }
-
-                if hasAPIKey {
-                    SettingsCard(
-                        systemImage: "mic.badge.waveform",
-                        title: "Transcription model",
-                        description: "Choose a faster or a higher-quality model."
-                    ) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            if appModel.modelAvailabilityState == .loading {
-                                Text("Checking available models…")
+                if !autoModeDraft {
+                    Group {
+                        SettingsCard(
+                            systemImage: "keyboard",
+                            title: "Shortcut",
+                            description: "Press and hold to record. Release to transcribe."
+                        ) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Current: ".loc + currentHotkey.userLabel())
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
-                            }
 
-                            if !appModel.availableTranscriptionModels.isEmpty {
-                                Picker("Model", selection: transcriptionModelBinding) {
-                                    ForEach(appModel.availableTranscriptionModels, id: \.self) { model in
-                                        Text(model).tag(model)
+                                Picker("Shortcut", selection: shortcutBinding) {
+                                    Text("Control + Space (hold)").tag(HotkeyShortcut.Preset.controlSpaceHold.rawValue)
+                                    Text("Option + Space (hold)").tag(HotkeyShortcut.Preset.optionSpaceHold.rawValue)
+
+                                    let current = appModel.settingsStore.settings.pushToTalkShortcut
+                                    let isPreset =
+                                        current == HotkeyShortcut.Preset.controlSpaceHold.rawValue ||
+                                        current == HotkeyShortcut.Preset.optionSpaceHold.rawValue
+                                    if !isPreset {
+                                        Text("Custom: \(currentHotkey.userLabel())")
+                                            .tag(current)
                                     }
+                                }
+                                .onChange(of: appModel.settingsStore.settings.pushToTalkShortcut) { _, _ in
+                                    appModel.restartHotkeyFromCurrentSettings()
+                                }
+
+                                Text("Requires Input Monitoring permission.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+
+                                if let warning = currentHotkey.conflictWarning() {
+                                    Label(warning, systemImage: "exclamationmark.triangle.fill")
+                                        .font(.footnote)
+                                        .foregroundStyle(.orange)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+
+                                if !hasAPIKey {
+                                    Text("Save an API key to enable transcription.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+
+                                ShortcutPickerCustomCapture(hasAPIKey: hasAPIKey, onCapture: { captured in
+                                    appModel.settingsStore.update { settings in
+                                        settings.pushToTalkShortcut = captured.settingString()
+                                    }
+                                })
+                            }
+                        }
+                        SettingsCard(
+                            systemImage: "globe",
+                            title: "Language",
+                            description: "Auto detects the language. Fixed always uses the language you choose."
+                        ) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Picker("Language mode", selection: languageModeBinding) {
+                                    Text("Auto").tag(LanguageMode.auto)
+                                    Text("Fixed").tag(LanguageMode.fixed)
+                                }
+                                .pickerStyle(.segmented)
+
+                                Picker("Fixed language", selection: fixedLanguageBinding) {
+                                    Text("English").tag(FixedLanguage.english)
+                                    Text("German").tag(FixedLanguage.german)
+                                    Text("French").tag(FixedLanguage.french)
+                                    Text("Spanish").tag(FixedLanguage.spanish)
+                                    Text("Italian").tag(FixedLanguage.italian)
+                                    Text("Portuguese").tag(FixedLanguage.portuguese)
+                                    Text("Dutch").tag(FixedLanguage.dutch)
+                                    Text("Polish").tag(FixedLanguage.polish)
+                                    Text("Turkish").tag(FixedLanguage.turkish)
+                                    Text("Japanese").tag(FixedLanguage.japanese)
+                                    Text("Korean").tag(FixedLanguage.korean)
+                                    Text("Chinese").tag(FixedLanguage.chinese)
                                 }
                                 .pickerStyle(.menu)
-                            } else if appModel.modelAvailabilityState == .ready {
-                                Text("No transcription models available for this API key.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-                            } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
-                                Text(message)
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                .disabled(appModel.settingsStore.settings.languageMode != .fixed)
+                                .opacity(appModel.settingsStore.settings.languageMode == .fixed ? 1 : 0.6)
+
+                                Text(
+                                    appModel.settingsStore.settings.languageMode == .fixed
+                                    ? "Fixed mode forces transcription to use this language hint.".loc
+                                    : "Auto mode does not require a manual language selection.".loc
+                                )
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                             }
                         }
-                        .disabled(appModel.availableTranscriptionModels.isEmpty)
-                    }
 
-                    SettingsCard(
-                        systemImage: "sparkles",
-                        title: "Cleanup (optional)",
-                        description: "Improves punctuation and readability before copying."
-                    ) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Toggle("Improve text before copy", isOn: cleanupEnabledBinding)
+                        if hasAPIKey {
+                            SettingsCard(
+                                systemImage: "mic.badge.waveform",
+                                title: "Transcription model",
+                                description: "Choose a faster or a higher-quality model."
+                            ) {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    if appModel.modelAvailabilityState == .loading {
+                                        Text("Checking available models…")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
 
-                            if appModel.settingsStore.settings.cleanupEnabled && hasAPIKey {
-                            Picker("Preset", selection: cleanupPresetBinding) {
-                                Text("Minimal cleanup").tag(AppSettings.CleanupPreset.minimal)
-                                Text("Email/message cleanup").tag(AppSettings.CleanupPreset.emailMessage)
-                                Text("Custom instructions").tag(AppSettings.CleanupPreset.custom)
-                            }
-                            .pickerStyle(.menu)
-
-                            VStack(alignment: .leading, spacing: 8) {
-                                if appModel.modelAvailabilityState == .loading {
-                                    Text("Checking available models…")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                    if !appModel.availableTranscriptionModels.isEmpty {
+                                        Picker("Model", selection: transcriptionModelBinding) {
+                                            ForEach(appModel.availableTranscriptionModels, id: \.self) { model in
+                                                Text(model).tag(model)
+                                            }
+                                        }
+                                        .pickerStyle(.menu)
+                                    } else if appModel.modelAvailabilityState == .ready {
+                                        Text("No transcription models available for this API key.")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
+                                        Text(message)
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
                                 }
+                                .disabled(appModel.availableTranscriptionModels.isEmpty)
+                            }
 
-                                if !appModel.availableCleanupModels.isEmpty {
-                                    Picker("Cleanup model", selection: cleanupModelBinding) {
-                                        ForEach(appModel.availableCleanupModels, id: \.self) { model in
-                                            Text(model).tag(model)
+                            SettingsCard(
+                                systemImage: "sparkles",
+                                title: "Cleanup (optional)",
+                                description: "Improves punctuation and readability before copying."
+                            ) {
+                                VStack(alignment: .leading, spacing: 10) {
+                                    Toggle("Improve text before copy", isOn: cleanupEnabledBinding)
+
+                                    if appModel.settingsStore.settings.cleanupEnabled && hasAPIKey {
+                                        Picker("Preset", selection: cleanupPresetBinding) {
+                                            Text("Minimal cleanup").tag(AppSettings.CleanupPreset.minimal)
+                                            Text("Email/message cleanup").tag(AppSettings.CleanupPreset.emailMessage)
+                                            Text("Custom instructions").tag(AppSettings.CleanupPreset.custom)
+                                        }
+                                        .pickerStyle(.menu)
+
+                                        VStack(alignment: .leading, spacing: 8) {
+                                            if appModel.modelAvailabilityState == .loading {
+                                                Text("Checking available models…")
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+                                            }
+
+                                            if !appModel.availableCleanupModels.isEmpty {
+                                                Picker("Cleanup model", selection: cleanupModelBinding) {
+                                                    ForEach(appModel.availableCleanupModels, id: \.self) { model in
+                                                        Text(model).tag(model)
+                                                    }
+                                                }
+                                                .pickerStyle(.menu)
+                                            } else if appModel.modelAvailabilityState == .ready {
+                                                Text("No cleanup models available for this API key.")
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+                                            } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
+                                                Text(message)
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        .disabled(appModel.availableCleanupModels.isEmpty)
+
+                                        if appModel.settingsStore.settings.cleanupPreset == .custom {
+                                            Text("Custom instructions")
+                                                .font(.footnote)
+                                                .foregroundStyle(.secondary)
+
+                                            Text("You can use this for translation and writing style. Example: German speech -> English output in software-engineering tone.")
+                                                .font(.footnote)
+                                                .foregroundStyle(.secondary)
+
+                                            TextEditor(text: cleanupCustomInstructionsBinding)
+                                                .frame(height: 95)
+                                                .overlay(
+                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                        .stroke(Color.secondary.opacity(appModel.settingsStore.settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 0.9), lineWidth: 1)
+                                                )
+
+                                            VStack(alignment: .leading, spacing: 8) {
+                                                Text("Suggestions")
+                                                    .font(.footnote)
+                                                    .foregroundStyle(.secondary)
+
+                                                HStack(spacing: 8) {
+                                                    Button("Light") { setCleanupCustomInstructions(lightCleanupSuggestion) }
+                                                        .buttonStyle(.bordered)
+                                                    Button("Email") { setCleanupCustomInstructions(emailCleanupSuggestion) }
+                                                        .buttonStyle(.bordered)
+                                                    Button("Tech") { setCleanupCustomInstructions(techTermsCleanupSuggestion) }
+                                                        .buttonStyle(.bordered)
+                                                }
+
+                                                HStack(spacing: 8) {
+                                                    Button("DE -> EN Tech Journal") { setCleanupCustomInstructions(germanToEnglishTechJournalSuggestion) }
+                                                        .buttonStyle(.bordered)
+                                                    Button("Meeting Summary EN") { setCleanupCustomInstructions(meetingSummaryEnglishSuggestion) }
+                                                        .buttonStyle(.bordered)
+                                                }
+                                            }
                                         }
                                     }
-                                    .pickerStyle(.menu)
-                                } else if appModel.modelAvailabilityState == .ready {
-                                    Text("No cleanup models available for this API key.")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
-                                    Text(message)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
                                 }
                             }
-                            .disabled(appModel.availableCleanupModels.isEmpty)
-
-                            if appModel.settingsStore.settings.cleanupPreset == .custom {
-                                Text("Custom instructions")
+                        } else {
+                            SettingsCard(
+                                systemImage: "mic.badge.waveform",
+                                title: "Transcription model",
+                                description: "Choose a faster or a higher-quality model."
+                            ) {
+                                Text("Save an API key to load available transcription models.")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
+                            }
 
-                                TextEditor(text: cleanupCustomInstructionsBinding)
-                                    .frame(height: 95)
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                            .stroke(Color.secondary.opacity(appModel.settingsStore.settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 0.9), lineWidth: 1)
-                                    )
-
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text("Suggestions")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-
-                                    HStack(spacing: 8) {
-                                        Button("Light") { setCleanupCustomInstructions(lightCleanupSuggestion) }
-                                            .buttonStyle(.bordered)
-                                        Button("Email") { setCleanupCustomInstructions(emailCleanupSuggestion) }
-                                            .buttonStyle(.bordered)
-                                        Button("Tech") { setCleanupCustomInstructions(techTermsCleanupSuggestion) }
-                                            .buttonStyle(.bordered)
-                                    }
-                                }
+                            SettingsCard(
+                                systemImage: "sparkles",
+                                title: "Cleanup (optional)",
+                                description: "Improves punctuation and readability before copying."
+                            ) {
+                                Text("Save an API key to enable cleanup presets and models.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
-                }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 SettingsCard(
@@ -381,6 +445,26 @@ struct SettingsView: View {
                 }
 
                 SettingsCard(
+                    systemImage: "power",
+                    title: "Startup",
+                    description: "Open ClipDictate automatically when you log in."
+                ) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Launch at login", isOn: launchAtLoginBinding)
+
+                        Text(LaunchAtLoginService.statusDescription)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+
+                        if case .notFound = SMAppService.mainApp.status {
+                            Text("Launch at login needs a packaged .app (not `swift run`).")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                        }
+                    }
+                }
+
+                SettingsCard(
                     systemImage: "rectangle.stack.badge.person.crop",
                     title: "HUD & history",
                     description: "Show quick status messages and keep recent transcripts."
@@ -392,6 +476,13 @@ struct SettingsView: View {
                                     appModel.previewHUD()
                                 }
                             }
+
+                        Toggle("Play sounds", isOn: playSoundsBinding)
+
+                        Toggle("Paste-ready mode", isOn: pasteReadyModeBinding)
+                        Text("Trims whitespace and lightly normalizes punctuation before copying.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
 
                         HStack(spacing: 10) {
                             Text((appModel.settingsStore.settings.showHUD ? "HUD is enabled." : "HUD is disabled.").loc)
@@ -448,11 +539,17 @@ struct SettingsView: View {
                             Text("If the shortcut doesn’t respond, enable Input Monitoring for ClipDictate.")
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
-                            Button("Open Privacy & Security") { openPrivacyAndSecurity() }
-                                .buttonStyle(.borderless)
+                            HStack(spacing: 12) {
+                                Button("Open Input Monitoring") { openInputMonitoringPrivacy() }
+                                    .buttonStyle(.borderless)
+                                Button("Reveal ClipDictate.app") { Permissions.revealApplicationBundle() }
+                                    .buttonStyle(.borderless)
+                            }
+                            Text("Missing from the list? Click “+” and select the revealed ClipDictate.app.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -460,29 +557,22 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
-            ActivationPolicyManager.setDockVisible(true)
-            loadApiKeyFromKeychain()
+            refreshStoredAPIKeyState()
             refreshMicPermission()
             autoModeDraft = appModel.settingsStore.settings.autoMode
             historyLengthDraft = Double(appModel.settingsStore.settings.historyLength)
-            let trimmed = apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
+            // Load model lists when a key exists, without exposing key text in UI.
+            if hasAPIKey {
                 appModel.refreshModelAvailabilityIfPossible()
             }
         }
-        .onDisappear {
-            ActivationPolicyManager.setDockVisible(false)
-        }
-        .background(
-            WindowFocusModifier(restorationIdentifier: "clipdictate.settings.window")
-                .allowsHitTesting(false)
-        )
     }
 
     private struct SettingsCard<Content: View>: View {
         let systemImage: String
         let title: String
         let description: String?
+        let bodyLeadingInset: CGFloat
         let content: Content
 
         @State private var showInfoPopover: Bool = false
@@ -491,11 +581,13 @@ struct SettingsView: View {
             systemImage: String,
             title: String,
             description: String? = nil,
+            bodyLeadingInset: CGFloat = 32,
             @ViewBuilder content: () -> Content
         ) {
             self.systemImage = systemImage
             self.title = title
             self.description = description
+            self.bodyLeadingInset = bodyLeadingInset
             self.content = content()
         }
 
@@ -529,16 +621,12 @@ struct SettingsView: View {
                                 }
                             }
                         }
-                        if let description {
-                            Text(description.loc)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
                     }
                 }
 
                 content
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, bodyLeadingInset)
             }
             .padding(14)
             .background(.thinMaterial)
@@ -554,6 +642,8 @@ struct SettingsView: View {
         let statusText: String
         let systemStatusImage: String
         let isComplete: Bool
+        let accessoryActionTitle: String?
+        let accessoryAction: (() -> Void)?
         let extra: Extra
 
         init(
@@ -562,6 +652,8 @@ struct SettingsView: View {
             statusText: String,
             systemStatusImage: String,
             isComplete: Bool,
+            accessoryActionTitle: String? = nil,
+            accessoryAction: (() -> Void)? = nil,
             @ViewBuilder extra: () -> Extra
         ) {
             self.stepNumber = stepNumber
@@ -569,6 +661,8 @@ struct SettingsView: View {
             self.statusText = statusText
             self.systemStatusImage = systemStatusImage
             self.isComplete = isComplete
+            self.accessoryActionTitle = accessoryActionTitle
+            self.accessoryAction = accessoryAction
             self.extra = extra()
         }
 
@@ -593,6 +687,11 @@ struct SettingsView: View {
                         .foregroundStyle(.primary)
 
                     Spacer()
+
+                    if let accessoryActionTitle, let accessoryAction {
+                        Button(accessoryActionTitle.loc, action: accessoryAction)
+                            .buttonStyle(.borderless)
+                    }
 
                     Text(statusText.loc)
                         .font(.footnote)
@@ -717,6 +816,26 @@ struct SettingsView: View {
         """
     }
 
+    private var germanToEnglishTechJournalSuggestion: String {
+        """
+        Translate the transcript to clear English.
+        Use a concise technical journal style for software engineering.
+        Preserve code symbols, API names, library names, and architecture terms exactly.
+        Keep the original meaning and intent. Do not add facts.
+        Return only the final text.
+        """
+    }
+
+    private var meetingSummaryEnglishSuggestion: String {
+        """
+        Rewrite as polished English meeting notes.
+        Keep decisions, action items, and blockers explicit.
+        Preserve technical terms and names exactly.
+        Keep it concise and do not invent details.
+        Return only the final text.
+        """
+    }
+
     private func setCleanupCustomInstructions(_ text: String) {
         appModel.settingsStore.update { $0.cleanupCustomInstructions = text }
     }
@@ -752,7 +871,11 @@ struct SettingsView: View {
         @State private var isCapturing = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Custom shortcut")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+
                 if isCapturing {
                     ShortcutCaptureView(
                         onCapture: { shortcut in
@@ -765,14 +888,30 @@ struct SettingsView: View {
                     )
                     .frame(height: 1)
 
-                    Text("Press keys for the shortcut (Esc cancels).")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Button("Set custom shortcut…") {
-                        isCapturing = true
+                    HStack(spacing: 8) {
+                        Image(systemName: "record.circle")
+                            .foregroundStyle(.orange)
+                        Text("Press keys now (Esc cancels)")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                        Spacer()
+                        Button("Cancel") {
+                            isCapturing = false
+                        }
+                        .buttonStyle(.borderless)
                     }
-                    .buttonStyle(.borderless)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else {
+                    Button {
+                        isCapturing = true
+                    } label: {
+                        Label("Set custom shortcut…", systemImage: "keyboard.badge.ellipsis")
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .buttonStyle(.bordered)
                     .disabled(false)
 
                     if !hasAPIKey {
@@ -782,6 +921,9 @@ struct SettingsView: View {
                     }
                 }
             }
+            .padding(10)
+            .background(.thinMaterial)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
     }
 
@@ -790,6 +932,39 @@ struct SettingsView: View {
             get: { appModel.settingsStore.settings.showHUD },
             set: { newValue in
                 appModel.settingsStore.update { $0.showHUD = newValue }
+            }
+        )
+    }
+
+    private var playSoundsBinding: Binding<Bool> {
+        Binding(
+            get: { appModel.settingsStore.settings.playSounds },
+            set: { newValue in
+                appModel.settingsStore.update { $0.playSounds = newValue }
+            }
+        )
+    }
+
+    private var pasteReadyModeBinding: Binding<Bool> {
+        Binding(
+            get: { appModel.settingsStore.settings.pasteReadyMode },
+            set: { newValue in
+                appModel.settingsStore.update { $0.pasteReadyMode = newValue }
+            }
+        )
+    }
+
+    private var launchAtLoginBinding: Binding<Bool> {
+        Binding(
+            get: { appModel.settingsStore.settings.launchAtLogin },
+            set: { newValue in
+                do {
+                    try LaunchAtLoginService.setEnabled(newValue)
+                    appModel.settingsStore.update { $0.launchAtLogin = LaunchAtLoginService.isEnabled }
+                } catch {
+                    appModel.settingsStore.update { $0.launchAtLogin = LaunchAtLoginService.isEnabled }
+                    apiKeyStatus = "Could not update launch at login: \(error.localizedDescription)"
+                }
             }
         )
     }
@@ -803,16 +978,23 @@ struct SettingsView: View {
         )
     }
 
-    private func loadApiKeyFromKeychain() {
+    private func refreshStoredAPIKeyState() {
         if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            apiKeyDraft = envKey
+            hasStoredAPIKey = true
             apiKeyStatus = "Using env var key (debug)".loc
             return
         }
-
-        apiKeyDraft = KeychainService.shared.getSecret(account: apiKeyReference) ?? ""
-        apiKeyStatus = nil
+        hasStoredAPIKey = APIKeyResolver.hasStoredKey(reference: apiKeyReference)
+        if hasStoredAPIKey {
+            if SecureSecretStore.containsSecret(account: apiKeyReference) {
+                apiKeyStatus = "API key saved on this Mac".loc
+            } else {
+                apiKeyStatus = "Using local-dev key file".loc
+            }
+        } else {
+            apiKeyStatus = nil
+        }
     }
 
     private func saveApiKey() {
@@ -823,21 +1005,16 @@ struct SettingsView: View {
         }
 
         do {
-            try KeychainService.shared.setSecret(trimmed, account: apiKeyReference)
-            apiKeyDraft = trimmed
+            try SecureSecretStore.setSecret(trimmed, account: apiKeyReference)
+            apiKeyDraft = ""
+            hasStoredAPIKey = true
             APIKeyResolver.invalidate(reference: apiKeyReference)
-            let persisted = KeychainService.shared.getSecret(account: apiKeyReference) ?? ""
+            APIKeyResolver.prime(reference: apiKeyReference, apiKey: trimmed)
             apiKeyStatus = "Verifying API key…".loc
 
             appModel.restartHotkeyFromCurrentSettings()
 
             Task { @MainActor in
-                // If read-back failed, avoid making a network call and show a clear message.
-                guard !persisted.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    apiKeyStatus = "Saved, but read-back failed".loc
-                    return
-                }
-
                 let ok = await appModel.verifyAPIKeyAndLoadModels()
                 if ok {
                     apiKeyStatus = "Saved".loc
@@ -850,7 +1027,23 @@ struct SettingsView: View {
                 }
             }
         } catch {
-            apiKeyStatus = "Keychain save failed".loc
+            apiKeyStatus = "Could not save API key".loc
+        }
+    }
+
+    private func removeSavedApiKey() {
+        do {
+            try SecureSecretStore.removeSecret(account: apiKeyReference)
+            hasStoredAPIKey = false
+            apiKeyDraft = ""
+            APIKeyResolver.invalidate(reference: apiKeyReference)
+            appModel.settingsStore.update { settings in
+                settings.cleanupEnabled = false
+            }
+            apiKeyStatus = "Saved API key removed".loc
+            appModel.refreshModelAvailabilityIfPossible()
+        } catch {
+            apiKeyStatus = "Failed to remove API key".loc
         }
     }
 
@@ -862,13 +1055,32 @@ struct SettingsView: View {
         AVAudioApplication.requestRecordPermission { granted in
             DispatchQueue.main.async {
                 self.micPermission = granted ? .granted : .denied
+                if !granted {
+                    Permissions.openMicrophoneSettings()
+                }
             }
         }
     }
 
+    private func requestInputMonitoringAccess() {
+        let granted = Permissions.requestInputMonitoringAccess()
+        appModel.refreshInputMonitoringState()
+        Permissions.openInputMonitoringSettings()
+        if !granted {
+            // Give TCC a moment, then reveal the bundle for the “+” picker.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                Permissions.revealApplicationBundle()
+            }
+        }
+    }
+
+    private func openInputMonitoringPrivacy() {
+        Permissions.requestInputMonitoringAccess()
+        Permissions.openInputMonitoringSettings()
+    }
+
     private func openPrivacyAndSecurity() {
-        let url = URL(string: "x-apple.systempreferences:com.apple.preference.security")!
-        NSWorkspace.shared.open(url)
+        openInputMonitoringPrivacy()
     }
 
     private func openHowToGetApiKey() {

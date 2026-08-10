@@ -5,13 +5,19 @@ on:
     paths:
       - 'Package.swift'
       - 'Sources/**'
+      - 'Tests/**'
       - 'Resources/**'
+      - 'Packaging/**'
+      - 'scripts/**'
       - '.github/workflows/**'
   pull_request:
     paths:
       - 'Package.swift'
       - 'Sources/**'
+      - 'Tests/**'
       - 'Resources/**'
+      - 'Packaging/**'
+      - 'scripts/**'
       - '.github/workflows/**'
   workflow_dispatch:
 
@@ -20,9 +26,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
+  verify:
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout
@@ -32,9 +38,9 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .build
-          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Resources/**') }}
+          key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Tests/**/*.swift', 'Resources/**') }}
           restore-keys: |
             ${{ runner.os }}-swiftpm-
 
-      - name: Build (SwiftPM)
-        run: swift build -c debug
+      - name: Verify (packaging + build + unit tests)
+        run: ./scripts/verify.sh

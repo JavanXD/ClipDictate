@@ -1,35 +1,90 @@
-# ClipDictate (V1 scaffolding)
+# ClipDictate
 
-This workspace contains the initial Swift source scaffolding for the macOS menu bar dictation utility.
+**Talk. Release. Paste.**
 
-## What this is
-- A macOS menu bar app (SwiftUI + SwiftPM scaffolding) that will support press-and-hold dictation and clipboard output.
+ClipDictate is a macOS menu bar utility that turns speech into polished text and copies it to the clipboard so you can paste anywhere with `Cmd+V`.
+
+[![CI](https://github.com/JavanXD/ClipDictate/actions/workflows/ci.yml/badge.svg)](https://github.com/JavanXD/ClipDictate/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+## Features
+
+- Menu bar first (`mic` + **Dictate** status item; no Dock icon by default)
+- Global press-and-hold shortcut (configurable)
+- Tiny non-focus-stealing HUD
+- OpenAI transcription + optional cleanup pass
+- Local history of recent jobs
+- API key stored encrypted in Application Support (no Keychain prompts on ad-hoc / Development builds)
 
 ## Requirements
-- Xcode 15+ (macOS 14+ SDK recommended)
 
-If SwiftPM complains about Xcode/Apple SDK licenses, accept them once:
-- `sudo xcodebuild -license`
+- macOS 14+
+- Xcode / Swift 5.10+ toolchain
+- An [OpenAI API key](https://platform.openai.com/api-keys) with billing/credit for transcription models
 
-## Build
-- App Sandbox enabled
-- Microphone + outgoing network permissions
+> ChatGPT Plus/Pro is **not** the same as API billing. ClipDictate calls the OpenAI API directly.
 
-Build the SwiftPM target:
-- `swift build -c debug`
+## Quick start
 
-## CI
-GitHub Actions runs `swift build -c debug` on `macos-14` for every push and pull request.
+```bash
+git clone https://github.com/JavanXD/ClipDictate.git
+cd ClipDictate
 
-## Defaults (from your choices)
-- Push-to-talk shortcut: press-and-hold `Control + Space`
-- Cleanup language mode: `language auto`
+cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
+# paste your sk-... key into that file (gitignored)
 
-## Next step
-Install/point to Xcode, then tell me and I’ll iterate on:
-- global push-to-talk implementation (hotkey service)
-- AVFoundation/AVAudioEngine capture
-- OpenAI transcription + optional cleanup
-- clipboard write only after successful completion
-- transient non-activating HUD + local history (last 20 jobs)
+./scripts/verify.sh
+./scripts/install-local.sh
+```
 
+Then grant **Microphone** and **Input Monitoring** once for `~/Applications/ClipDictate.app`.
+
+Look near the clock for **mic + “Dictate”**.
+
+### Signing tip (keeps TCC permissions across rebuilds)
+
+Prefer an Apple Development certificate. The installer auto-detects one, or you can set:
+
+```bash
+cp Secrets/codesign-identity.txt.example Secrets/codesign-identity.txt
+# e.g. Apple Development: Your Name (TEAMID)
+```
+
+Ad-hoc signing (`-`) works, but macOS will re-ask for Microphone / Input Monitoring after every rebuild.
+
+## How it works
+
+1. Hold the global shortcut (default: `Control + Space`) to record.
+2. Release to stop; ClipDictate uploads audio to OpenAI transcription.
+3. Optional cleanup runs as a second text-only pass.
+4. Final text is copied to the clipboard. Paste with `Cmd+V`.
+
+## Privacy
+
+- Audio is sent only when you dictate.
+- Transcription/cleanup use the configured OpenAI endpoint/model.
+- Non-secret settings: `UserDefaults`.
+- API key: encrypted local store (and optional gitignored `Secrets/openai_api_key.txt` for developers).
+- Clipboard writes only after a successful final result.
+- Transcript content is not logged by default.
+
+## Project layout
+
+| Path | Purpose |
+|------|---------|
+| `Sources/ClipDictate/` | App source |
+| `Packaging/` | `Info.plist`, icons, local entitlements |
+| `scripts/` | `verify.sh`, `install-local.sh`, `seed-local-api-key.sh` |
+| `Tests/` | Unit tests |
+| `Secrets/*.example` | Templates for local secrets (real files are gitignored) |
+| `TODO_V1_StepByStep.md` | Product checklist |
+| `TODO_LOCAL.md` | Maintainer local-install smoke |
+| `TODO_APPSTORE.md` | Future App Store work |
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Please read [SECURITY.md](SECURITY.md) before reporting vulnerabilities.
+
+## License
+
+MIT — see [LICENSE](LICENSE).

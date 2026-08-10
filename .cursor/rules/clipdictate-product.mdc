@@ -1,0 +1,33 @@
+---
+description: ClipDictate product north star — local daily-driver first, clipboard-only menu bar utility
+alwaysApply: true
+---
+
+# ClipDictate product
+
+## Goal (near-term)
+
+Ship and **keep** a **workable local install** on the developer's Mac (`~/Applications/ClipDictate.app` or equivalent). App Store / monetization is secondary — see `TODO_APPSTORE.md` only when asked.
+
+## Product invariants
+
+- Menu bar utility; no dock icon by default (accessory activation).
+- Press-and-hold → record → release → transcribe → optional cleanup → **clipboard only** (never insert into focused app).
+- HUD must never steal keyboard focus.
+- Failures must be specific, recoverable, and return the state machine to `idle`.
+- Do not log transcript content by default.
+
+## When changing behavior
+
+1. Prefer fixing the **happy path reliability** over new features.
+2. After meaningful changes, run `./scripts/verify.sh` (and `VERIFY_RUNTIME=1` for install/menu-bar). Update the relevant TODO (`TODO_LOCAL.md` first for install/smoke; else `TODO_V1_StepByStep.md`).
+3. For menu-bar / packaging / activation / status-item work, follow skill `macos-menubar-agent`.
+4. Do not expand into App Store / StoreKit / server caps unless the user asks.
+
+## Source of truth
+
+| Tracker | Use for |
+|---------|---------|
+| `TODO_LOCAL.md` | Personal workable `.app` install + smoke |
+| `TODO_V1_StepByStep.md` | Product/workflow feature checklist |
+| `TODO_APPSTORE.md` | Store packaging only (later) |

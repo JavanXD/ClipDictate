@@ -1,0 +1,15 @@
+---
+description: Always verify ClipDictate changes with the automated test pipeline
+alwaysApply: true
+---
+
+# Verify before claiming it works
+
+After meaningful ClipDictate code, packaging, or install changes:
+
+1. Run `./scripts/verify.sh` and fix failures before finishing.
+2. For menu-bar / install / AppDelegate changes, also run `VERIFY_RUNTIME=1 ./scripts/verify.sh`.
+3. Do not mark TODO smoke items done from `swift build` alone.
+4. Hold→transcribe→clipboard still needs skill `workflow-smoke` (manual/API).
+
+Details: skill `verify-pipeline`.

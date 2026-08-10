@@ -1,0 +1,27 @@
+---
+description: Keep ClipDictate workflow robust — state machine, capture races, HUD timing
+globs: Sources/ClipDictate/Core/**/*.swift,Sources/ClipDictate/Services/**/*.swift
+alwaysApply: false
+---
+
+# Workflow robustness
+
+## Non-negotiables
+
+- Capture sessions use a **generation/session ID**; ignore stale press/release/timeout.
+- Never leave the machine stuck in `.recording` / `.transcribing` / `.postProcessing`.
+- `retryCleanup` AppError paths **must** set `state = .error(...)` before `scheduleResetToIdle`.
+- Cancelled `Task.sleep` must **not** run the timeout handler (`try await` + `Task.isCancelled`, not `try?` alone).
+- Teardown (Quit / sleep / terminate) calls discard capture, cancels workflow tasks, hides HUD, returns to idle.
+- Cleanup failure should **fall back to raw transcript** for clipboard when raw exists.
+- No force-unwraps on capture URLs / recorders.
+
+## UI that depends on state
+
+- Busy phases disable Settings/History; Quit must still tear down cleanly.
+- Processing HUD must not linger after cancel/error — call `hudService.hide()` on teardown/cancel.
+- Menu bar / popover status must reflect `AppWorkflowState` only (no parallel “busy” flags).
+
+## Before finishing a workflow change
+
+Smoke mentally (or run skill `workflow-smoke`): hold→release, release during mic prompt, Quit mid-transcribe, Retry cleanup offline.

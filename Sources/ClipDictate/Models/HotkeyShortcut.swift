@@ -70,5 +70,40 @@ struct HotkeyShortcut: Equatable {
         let prefix = modsText.isEmpty ? "" : (modsText + " + ")
         return prefix + "\(keyText) \(Self.holdSuffix)"
     }
+
+    /// Whether this shortcut is missing modifiers (likely to conflict with typing).
+    var isValidForGlobalCapture: Bool {
+        !modifiers.isEmpty && keyCode != 53 // Escape alone is reserved for cancel
+    }
+
+    /// Warning if the shortcut overlaps common macOS / launcher shortcuts.
+    func conflictWarning() -> String? {
+        guard isValidForGlobalCapture else {
+            return "Add at least one modifier (Control, Option, Command, or Shift)."
+        }
+
+        let space: CGKeyCode = 49
+        let tab: CGKeyCode = 48
+
+        if keyCode == space, modifiers == .maskCommand {
+            return "Conflicts with Spotlight (Command + Space)."
+        }
+        if keyCode == tab, modifiers == .maskCommand {
+            return "Conflicts with the app switcher (Command + Tab)."
+        }
+        if keyCode == space, modifiers == .maskControl {
+            return "May conflict with Input Source switching (Control + Space) on some Macs."
+        }
+        if keyCode == space, modifiers == [.maskControl, .maskShift] {
+            return "May conflict with Input Source switching (Control + Shift + Space)."
+        }
+        if keyCode == space, modifiers == .maskAlternate {
+            return "May conflict with third-party launchers that use Option + Space."
+        }
+        if modifiers.contains(.maskCommand), modifiers.contains(.maskAlternate), keyCode == space {
+            return "May conflict with system or accessibility shortcuts using Command + Option + Space."
+        }
+        return nil
+    }
 }
 

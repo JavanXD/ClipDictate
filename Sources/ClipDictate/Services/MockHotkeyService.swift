@@ -22,5 +22,7 @@ final class MockHotkeyService: HotkeyService {
         onReleased = nil
         onError = nil
     }
+
+    func resetHoldState() {}
 }
 

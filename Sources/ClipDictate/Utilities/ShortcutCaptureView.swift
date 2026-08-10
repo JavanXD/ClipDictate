@@ -52,6 +52,10 @@ struct ShortcutCaptureView: NSViewRepresentable {
             if flags.contains(.command) { cgMods.insert(.maskCommand) }
 
             let shortcut = HotkeyShortcut(keyCode: keyCode, modifiers: cgMods)
+            guard shortcut.isValidForGlobalCapture else {
+                // Keep capturing until a usable combo is pressed (or Esc cancels).
+                return
+            }
             onCapture?(shortcut)
         }
     }

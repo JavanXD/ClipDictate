@@ -13,6 +13,7 @@ final class SettingsStore: ObservableObject {
     private let languageModeKey = "languageMode"
     private let fixedLanguageKey = "fixedLanguage"
     private let clipboardAutoCopyKey = "clipboardAutoCopy"
+    private let pasteReadyModeKey = "pasteReadyMode"
     private let autoModeKey = "autoMode"
     private let launchAtLoginKey = "launchAtLogin"
     private let playSoundsKey = "playSounds"
@@ -45,6 +46,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.languageMode.rawValue, forKey: languageModeKey)
         defaults.set(settings.fixedLanguage.rawValue, forKey: fixedLanguageKey)
         defaults.set(settings.clipboardAutoCopy, forKey: clipboardAutoCopyKey)
+        defaults.set(settings.pasteReadyMode, forKey: pasteReadyModeKey)
         defaults.set(settings.autoMode, forKey: autoModeKey)
         defaults.set(settings.launchAtLogin, forKey: launchAtLoginKey)
         defaults.set(settings.playSounds, forKey: playSoundsKey)
@@ -77,6 +79,7 @@ final class SettingsStore: ObservableObject {
         let fixedLanguage = FixedLanguage(rawValue: fixedLangRaw) ?? d.fixedLanguage
 
         let clipboardAutoCopy = defaults.object(forKey: "clipboardAutoCopy") as? Bool ?? d.clipboardAutoCopy
+        let pasteReadyMode = defaults.object(forKey: "pasteReadyMode") as? Bool ?? d.pasteReadyMode
         let autoMode = defaults.object(forKey: "autoMode") as? Bool ?? d.autoMode
         let launchAtLogin = defaults.object(forKey: "launchAtLogin") as? Bool ?? d.launchAtLogin
         let playSounds = defaults.object(forKey: "playSounds") as? Bool ?? d.playSounds
@@ -104,6 +107,7 @@ final class SettingsStore: ObservableObject {
             languageMode: languageMode,
             fixedLanguage: fixedLanguage,
             clipboardAutoCopy: clipboardAutoCopy,
+            pasteReadyMode: pasteReadyMode,
             autoMode: autoMode,
             launchAtLogin: launchAtLogin,
             playSounds: playSounds,

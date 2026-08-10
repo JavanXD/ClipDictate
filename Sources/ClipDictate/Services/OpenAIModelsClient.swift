@@ -40,13 +40,13 @@ final class OpenAIModelsClient {
         switch http.statusCode {
         case 200...299:
             break
-        case 401:
-            throw AppError.invalidAPIKey
-        case 429:
-            throw AppError.rateLimited(underlying: nil)
         default:
-            let message = String(data: data, encoding: .utf8) ?? "Model listing failed"
-            throw AppError.transcriptionFailed(message: message)
+            throw OpenAIAPIError.mapToAppError(
+                statusCode: http.statusCode,
+                data: data,
+                response: http,
+                fallback: .transcriptionFailed(message: "Model listing failed (HTTP \(http.statusCode))")
+            )
         }
 
         struct Response: Decodable {

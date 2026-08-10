@@ -5,14 +5,12 @@ enum APIKeyResolver {
     private static let lock = NSLock()
 
     static func resolve(reference: String) throws -> String {
-        // Debug convenience: set CLIPDICTATE_OPENAI_API_KEY in your environment.
-        // Never commit secrets to source control.
+        // 1) Debug / CI convenience env (never commit secrets).
         if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return envKey
         }
 
-        // Avoid repeated Keychain reads (which can trigger repeated access prompts).
         lock.lock()
         if let cached = cache[reference],
            !cached.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -21,16 +19,35 @@ enum APIKeyResolver {
         }
         lock.unlock()
 
-        guard let apiKey = KeychainService.shared.getSecret(account: reference),
-              !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            throw AppError.invalidAPIKey
+        // 2) Encrypted Application Support store — no Keychain prompts.
+        if let apiKey = SecureSecretStore.getSecret(account: reference),
+           !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            lock.lock()
+            cache[reference] = apiKey
+            lock.unlock()
+            return apiKey
         }
 
-        lock.lock()
-        cache[reference] = apiKey
-        lock.unlock()
+        // 3) Local-dev files (personal machine / _not_share / seeded App Support file).
+        if let found = LocalDevAPIKeySource.firstAvailableKey() {
+            lock.lock()
+            cache[reference] = found.key
+            lock.unlock()
+            return found.key
+        }
 
-        return apiKey
+        throw AppError.invalidAPIKey
+    }
+
+    static func hasStoredKey(reference: String) -> Bool {
+        if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
+           !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return true
+        }
+        if SecureSecretStore.containsSecret(account: reference) {
+            return true
+        }
+        return LocalDevAPIKeySource.firstAvailableKey() != nil
     }
 
     static func invalidate(reference: String) {
@@ -38,5 +55,13 @@ enum APIKeyResolver {
         cache[reference] = nil
         lock.unlock()
     }
-}
 
+    /// Primes the in-memory cache for this app session after the user saves a key.
+    static func prime(reference: String, apiKey: String) {
+        let trimmed = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        lock.lock()
+        cache[reference] = trimmed
+        lock.unlock()
+    }
+}

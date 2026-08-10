@@ -6,6 +6,10 @@ import ApplicationServices
 /// Triggers:
 /// - `onPressed` on keyDown of the shortcut key + modifiers
 /// - `onReleased` on keyUp
+///
+/// Uses `.listenOnly` so macOS associates the app with **Input Monitoring**
+/// (not Accessibility). Explicitly requests listen-event access so the app
+/// appears in System Settings → Privacy & Security → Input Monitoring.
 final class PressHoldGlobalHotkeyService: HotkeyService {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
@@ -32,28 +36,42 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
         self.onReleased = onReleased
         self.onError = onError
 
+        // Register with TCC / show the system prompt when possible.
+        // Without this, ad-hoc local builds often never appear in the Input Monitoring list.
+        let granted = Permissions.requestInputMonitoringAccess()
+        if !granted {
+            AppLogger.info("input_monitoring_preflight granted=0")
+        }
+
+        // Include tap-disable notifications so we can re-enable after system timeout.
         let eventsOfInterest =
             (1 << CGEventType.keyDown.rawValue) |
-            (1 << CGEventType.keyUp.rawValue)
+            (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.tapDisabledByTimeout.rawValue) |
+            (1 << CGEventType.tapDisabledByUserInput.rawValue)
 
         let refcon = Unmanaged.passUnretained(self).toOpaque()
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
-            let service = Unmanaged<PressHoldGlobalHotkeyService>.fromOpaque(userInfo!).takeUnretainedValue()
+            guard let userInfo else {
+                return Unmanaged.passUnretained(event)
+            }
+            let service = Unmanaged<PressHoldGlobalHotkeyService>.fromOpaque(userInfo).takeUnretainedValue()
             service.handle(eventType: type, event: event)
             return Unmanaged.passUnretained(event)
         }
 
-        // kCGHIDEventTap requires Input Monitoring permission on modern macOS.
+        // listenOnly → Input Monitoring. defaultTap often maps to Accessibility instead.
         let tap = CGEvent.tapCreate(
             tap: .cgSessionEventTap,
             place: .headInsertEventTap,
-            options: .defaultTap,
+            options: .listenOnly,
             eventsOfInterest: CGEventMask(eventsOfInterest),
             callback: callback,
             userInfo: refcon
         )
 
         guard let tap else {
+            AppLogger.error("hotkey_tap_create_failed")
             onError(.inputMonitoringDenied)
             return
         }
@@ -68,10 +86,7 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
         }
 
         CGEvent.tapEnable(tap: tap, enable: true)
-
-        // Ensure the event tap is driven even though we were called from SwiftUI.
-        // This is a best-effort; Xcode/SwiftUI runloops typically are fine.
-        _ = runLoop
+        AppLogger.info("hotkey_tap_enabled listen_only=1")
     }
 
     func stopListening() {
@@ -89,7 +104,28 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
         onError = nil
     }
 
+    /// Clears sticky hold state (e.g. after sleep/wake when keyUp was missed).
+    func resetHoldState() {
+        callbackQueue.async { [weak self] in
+            self?.isHeld = false
+        }
+    }
+
     private func handle(eventType: CGEventType, event: CGEvent) {
+        // System may disable the tap under load; re-enable and clear sticky hold.
+        if eventType == .tapDisabledByTimeout || eventType == .tapDisabledByUserInput {
+            callbackQueue.async { [weak self] in
+                guard let self else { return }
+                if let tap = self.eventTap {
+                    CGEvent.tapEnable(tap: tap, enable: true)
+                }
+                // Drop sticky hold — we likely missed the matching keyUp while disabled.
+                self.isHeld = false
+                AppLogger.info("hotkey_tap_reenabled reason=\(eventType == .tapDisabledByTimeout ? "timeout" : "user_input")")
+            }
+            return
+        }
+
         callbackQueue.async { [weak self] in
             guard let self else { return }
 
@@ -107,12 +143,17 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
                 }
                 if !self.isHeld {
                     self.isHeld = true
-                    self.onPressed?()
+                    // Hop to main promptly so recording HUD starts within the press budget.
+                    DispatchQueue.main.async {
+                        self.onPressed?()
+                    }
                 }
             case .keyUp:
                 if self.isHeld {
                     self.isHeld = false
-                    self.onReleased?()
+                    DispatchQueue.main.async {
+                        self.onReleased?()
+                    }
                 }
             default:
                 break
@@ -120,4 +161,3 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
         }
     }
 }
-

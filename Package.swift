@@ -23,7 +23,11 @@ let package = Package(
             resources: [
                 .process("../../Resources")
             ]
+        ),
+        .testTarget(
+            name: "ClipDictateTests",
+            dependencies: ["ClipDictate"],
+            path: "Tests/ClipDictateTests"
         )
     ]
 )
-

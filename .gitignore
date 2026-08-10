@@ -10,11 +10,26 @@ xcuserdata/
 
 # Misc
 .DS_Store
+**/.DS_Store
 *.swp
 *.tmp
-Info.plist
+*.log
 
-# Entitlements generated during builds
-*.entitlements
+# Local secrets — never commit real credentials
+Secrets/openai_api_key.txt
+Secrets/codesign-identity.txt
+**/local-dev-openai-api-key
+.env
+.env.*
+*.pem
+*.p12
+*.cer
+
+# Root one-offs (canonical templates live in Packaging/)
+/Info.plist
+/ClipDictate.entitlements
+/ClipDictateApp.swift
+
+# Entitlements generated during SPM builds
+.build/**/*-entitlement.plist
 *-entitlement.plist
-

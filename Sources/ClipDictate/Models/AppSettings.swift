@@ -21,7 +21,7 @@ enum FixedLanguage: String, Codable, CaseIterable {
 }
 
 struct AppSettings: Codable, Equatable {
-    // Keychain indirection (the actual secret is stored in Keychain).
+    // Secret indirection (actual API key lives in SecureSecretStore / Application Support).
     var apiKeyReference: String
 
     // Shortcut is stored as a human-readable string for V1 simplicity.
@@ -41,6 +41,8 @@ struct AppSettings: Codable, Equatable {
 
     // Clipboard behavior.
     var clipboardAutoCopy: Bool
+    /// Trim + light punctuation normalization before clipboard write.
+    var pasteReadyMode: Bool
 
     // App UX.
     var autoMode: Bool
@@ -79,6 +81,7 @@ extension AppSettings {
             languageMode: .auto,
             fixedLanguage: .english,
             clipboardAutoCopy: true,
+            pasteReadyMode: false,
             autoMode: true,
             launchAtLogin: false,
             playSounds: false,

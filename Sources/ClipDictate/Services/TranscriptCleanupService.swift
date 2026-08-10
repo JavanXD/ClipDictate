@@ -19,6 +19,7 @@ final class TranscriptCleanupService {
         let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
 
         guard let raw = job.rawTranscript, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            AppLogger.error("cleanup_input_error code=missing_raw_transcript")
             throw AppError.transcriptionFailed(message: "Missing raw transcript for cleanup")
         }
 
@@ -101,6 +102,7 @@ final class TranscriptCleanupService {
         }()
 
         if settings.cleanupPreset == .custom && presetSystemInstruction.isEmpty {
+            AppLogger.error("cleanup_input_error code=missing_custom_instructions")
             throw AppError.cleanupFailed(message: "Custom cleanup selected, but no custom instructions were provided.")
         }
 
@@ -118,7 +120,8 @@ final class TranscriptCleanupService {
         let body = Body(
             model: settings.cleanupModel,
             temperature: 0.2,
-            max_tokens: 256,
+            // Scale with input so long dictations are not silently truncated to empty/partial cleanup.
+            max_tokens: max(512, min(4_096, (raw.count / 2) + 256)),
             messages: [
                 .init(role: "system", content: presetSystemInstruction),
                 .init(role: "user", content: "Raw transcript:\n\(raw)")
@@ -126,31 +129,31 @@ final class TranscriptCleanupService {
         )
 
         request.httpBody = try JSONEncoder().encode(body)
+        AppLogger.info("cleanup_request model=\(settings.cleanupModel) raw_chars=\(raw.count)")
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            if (error as? URLError)?.code == .timedOut {
-                throw AppError.timeout
-            }
-            throw AppError.networkFailure(underlying: error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw AppError.cleanupFailed(message: "Invalid server response")
-        }
+        let (data, http) = try await OpenAIHTTP.data(
+            for: request,
+            session: session,
+            logPrefix: "cleanup"
+        )
 
         switch http.statusCode {
         case 200...299:
             break
-        case 401:
-            throw AppError.invalidAPIKey
-        case 429:
-            throw AppError.rateLimited(underlying: nil)
+        case 401, 403, 404, 429:
+            throw OpenAIAPIError.mapToAppError(
+                statusCode: http.statusCode,
+                data: data,
+                response: http,
+                fallback: .cleanupFailed(message: "Cleanup failed")
+            )
         default:
-            let message = String(data: data, encoding: .utf8) ?? "Cleanup failed"
-            throw AppError.cleanupFailed(message: message)
+            throw OpenAIAPIError.mapToAppError(
+                statusCode: http.statusCode,
+                data: data,
+                response: http,
+                fallback: .cleanupFailed(message: "Cleanup failed (HTTP \(http.statusCode))")
+            )
         }
 
         struct Response: Decodable {
@@ -168,11 +171,13 @@ final class TranscriptCleanupService {
         do {
             decoded = try JSONDecoder().decode(Response.self, from: data)
         } catch {
+            AppLogger.error("cleanup_parse_error code=parse_failed")
             throw AppError.cleanupFailed(message: "Could not parse cleanup response")
         }
 
         let cleaned = decoded.choices.first?.message.content.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if cleaned.isEmpty {
+            AppLogger.error("cleanup_response_error code=empty_cleaned_text")
             throw AppError.cleanupFailed(message: "Cleanup returned empty text")
         }
 

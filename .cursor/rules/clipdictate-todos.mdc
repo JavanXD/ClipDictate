@@ -1,0 +1,24 @@
+---
+description: ClipDictate TODO trackers — update Local first, then V1; never invent parallel wishlists
+alwaysApply: true
+---
+
+# TODO trackers
+
+## Which file
+
+- **Local daily driver / install / permissions / smoke** → `TODO_LOCAL.md` (primary until local install is solid).
+- **Product features / workflow acceptance** → `TODO_V1_StepByStep.md`.
+- **App Store / signing / StoreKit** → `TODO_APPSTORE.md` (only when user is pursuing store).
+
+## How to update
+
+- Mark done only with evidence (script, path, or manual smoke note).
+- Partial work: check what shipped; leave a precise open follow-up.
+- Keep the top **Current / Next** section of `TODO_LOCAL.md` accurate every session that touches install or reliability.
+
+## Do not
+
+- Mark “install works” based only on `swift run` if the goal is a double-clickable `.app` with Input Monitoring + Microphone.
+- Leave `Info.plist` / entitlements only as gitignored one-offs without documenting the install path.
+- Reintroduce Keychain for personal ad-hoc builds, or flip activation policy for Settings (see skill `macos-menubar-agent`).

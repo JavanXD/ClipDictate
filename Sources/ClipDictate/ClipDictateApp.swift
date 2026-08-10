@@ -1,38 +1,28 @@
 import SwiftUI
+import AppKit
 
+/// ClipDictate entry point.
+///
+/// Menu-bar mic + “Dictate” is owned by AppKit `MenuBarStatusItemController` (AppDelegate).
+/// History opens via `AppDelegate.presentHistory()` from the status-item popover.
 @main
 struct ClipDictateApp: App {
-    @StateObject private var appModel = AppModel()
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
-    private var isRecording: Bool {
-        if case .recording = appModel.state { return true }
-        return false
-    }
-
     var body: some Scene {
-        // Menu bar entry point.
-        // When recording, switch to `mic.fill` so the status bar icon reflects activity.
-        MenuBarExtra(
-            "ClipDictate",
-            systemImage: isRecording ? "mic.fill" : "mic"
-        ) {
-            MenuBarRootView()
-                .environmentObject(appModel)
-        }
-        .menuBarExtraStyle(.window)
-
-        WindowGroup(id: "settings") {
-            SettingsView()
-                .environmentObject(appModel)
-                .frame(minWidth: 520, maxWidth: .infinity, minHeight: 720, maxHeight: .infinity)
-        }
-
+        // SwiftUI requires ≥1 scene. AppDelegate closes auto-opened History on launch.
         WindowGroup(id: "history") {
             HistoryView()
-                .environmentObject(appModel)
+                .environmentObject(appDelegate.appModel)
                 .frame(minWidth: 900, maxWidth: .infinity, minHeight: 720, maxHeight: .infinity)
         }
+        .commandsRemoved()
     }
 }
 
+@MainActor
+enum OpenSettingsRouter {
+    static func openSettings() {
+        AppDelegate.shared?.presentSettings()
+    }
+}

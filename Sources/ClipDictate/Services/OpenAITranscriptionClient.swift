@@ -17,6 +17,7 @@ final class OpenAITranscriptionClient {
 
     func transcribe(audioURL: URL, job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
         let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
+        try Self.validateAudioFileForUpload(audioURL)
 
         // Multipart upload to /audio/transcriptions.
         let endpoint = apiBaseURL.appendingPathComponent("audio/transcriptions")
@@ -39,6 +40,7 @@ final class OpenAITranscriptionClient {
 
         let audioData = try Data(contentsOf: audioURL)
         let mimeType = Self.mimeType(for: audioURL)
+        AppLogger.info("transcription_request model=\(model) audio_bytes=\(audioData.count) mime=\(mimeType)")
 
         let body = Self.buildMultipartBody(
             boundary: boundary,
@@ -54,30 +56,29 @@ final class OpenAITranscriptionClient {
 
         request.httpBody = body
 
-        let (data, response): (Data, URLResponse)
-        do {
-            (data, response) = try await session.data(for: request)
-        } catch {
-            if (error as? URLError)?.code == .timedOut {
-                throw AppError.timeout
-            }
-            throw AppError.networkFailure(underlying: error)
-        }
-
-        guard let http = response as? HTTPURLResponse else {
-            throw AppError.transcriptionFailed(message: "Invalid server response")
-        }
+        let (data, http) = try await OpenAIHTTP.data(
+            for: request,
+            session: session,
+            logPrefix: "transcription"
+        )
 
         switch http.statusCode {
         case 200...299:
             break
-        case 401:
-            throw AppError.invalidAPIKey
-        case 429:
-            throw AppError.rateLimited(underlying: nil)
+        case 401, 403, 404, 429:
+            throw OpenAIAPIError.mapToAppError(
+                statusCode: http.statusCode,
+                data: data,
+                response: http,
+                fallback: .transcriptionFailed(message: "Transcription failed")
+            )
         default:
-            let message = String(data: data, encoding: .utf8) ?? "Transcription failed"
-            throw AppError.transcriptionFailed(message: message)
+            throw OpenAIAPIError.mapToAppError(
+                statusCode: http.statusCode,
+                data: data,
+                response: http,
+                fallback: .transcriptionFailed(message: "Transcription failed (HTTP \(http.statusCode))")
+            )
         }
 
         struct Response: Decodable {
@@ -88,11 +89,13 @@ final class OpenAITranscriptionClient {
         do {
             decoded = try JSONDecoder().decode(Response.self, from: data)
         } catch {
+            AppLogger.error("transcription_parse_error code=parse_failed")
             throw AppError.transcriptionFailed(message: "Could not parse transcription response")
         }
 
         let rawText = decoded.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if rawText.isEmpty {
+            AppLogger.error("transcription_response_error code=empty_transcript")
             throw AppError.emptyTranscript
         }
 
@@ -137,5 +140,12 @@ final class OpenAITranscriptionClient {
         body.append("--\(boundary)--\r\n".data(using: .utf8)!)
         return body
     }
-}
 
+    private static func validateAudioFileForUpload(_ url: URL) throws {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let byteSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        guard byteSize >= 1024 else {
+            throw AppError.recordingTooShort
+        }
+    }
+}
