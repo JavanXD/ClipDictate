@@ -1,0 +1,187 @@
+name: Release
+
+# Tag a version to publish a GitHub Release with a downloadable DMG:
+#   git tag v0.1.10 && git push origin v0.1.10
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version without v prefix (e.g. 0.1.10). Creates tag v{version} if missing."
+        required: true
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    name: Build DMG & publish release
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve version
+        id: version
+        run: |
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            VERSION="${{ inputs.version }}"
+            VERSION="${VERSION#v}"
+            TAG="v${VERSION}"
+          else
+            TAG="${GITHUB_REF_NAME}"
+            VERSION="${TAG#v}"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Release version=$VERSION tag=$TAG"
+
+      - name: Check signing secrets
+        id: secrets
+        env:
+          CERT: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+        run: |
+          [ -n "$CERT" ]     && echo "has_cert=true"     >> "$GITHUB_OUTPUT" || echo "has_cert=false"     >> "$GITHUB_OUTPUT"
+          [ -n "$APPLE_ID" ] && echo "has_apple_id=true" >> "$GITHUB_OUTPUT" || echo "has_apple_id=false" >> "$GITHUB_OUTPUT"
+
+      - name: Cache SwiftPM build
+        uses: actions/cache@v4
+        with:
+          path: .build
+          key: ${{ runner.os }}-swiftpm-release-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Resources/**') }}
+          restore-keys: |
+            ${{ runner.os }}-swiftpm-release-
+
+      - name: Import Developer ID certificate
+        if: steps.secrets.outputs.has_cert == 'true'
+        env:
+          P12_BASE64: ${{ secrets.DEVELOPER_ID_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.DEVELOPER_ID_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain"
+          echo "$P12_BASE64" | base64 --decode > /tmp/cert.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+          security import /tmp/cert.p12 -k "$KEYCHAIN_PATH" \
+            -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security list-keychain -d user -s "$KEYCHAIN_PATH"
+          security set-key-partition-list -S apple-tool:,apple: \
+            -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
+
+      - name: Package DMG (Developer ID)
+        if: steps.secrets.outputs.has_cert == 'true'
+        env:
+          CLIPDICTATE_CODESIGN_IDENTITY: ${{ secrets.DEVELOPER_ID_APP }}
+          CLIPDICTATE_HARDENED_RUNTIME: "1"
+          CLIPDICTATE_ALLOW_ADHOC: "0"
+          CLIPDICTATE_VERSION: ${{ steps.version.outputs.version }}
+          CLIPDICTATE_BUILD: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x scripts/package-app.sh scripts/package-dmg.sh
+          ./scripts/package-dmg.sh
+
+      - name: Package DMG (ad-hoc fallback)
+        if: steps.secrets.outputs.has_cert == 'false'
+        env:
+          CLIPDICTATE_CODESIGN_IDENTITY: "-"
+          CLIPDICTATE_ALLOW_ADHOC: "1"
+          CLIPDICTATE_CODESIGN_TIMESTAMP: none
+          CLIPDICTATE_VERSION: ${{ steps.version.outputs.version }}
+          CLIPDICTATE_BUILD: ${{ steps.version.outputs.version }}
+        run: |
+          chmod +x scripts/package-app.sh scripts/package-dmg.sh
+          ./scripts/package-dmg.sh
+          echo "⚠️  Ad-hoc signed — users must right-click → Open on first launch"
+
+      - name: Notarize app
+        if: steps.secrets.outputs.has_cert == 'true' && steps.secrets.outputs.has_apple_id == 'true'
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          NOTARY_TEAM: ${{ secrets.NOTARY_TEAM }}
+          NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          APP="dist/ClipDictate.app"
+          DMG="dist/ClipDictate-${VERSION}.dmg"
+          ditto -c -k --keepParent "$APP" /tmp/ClipDictate-notarize.zip
+          xcrun notarytool submit /tmp/ClipDictate-notarize.zip \
+            --apple-id "$APPLE_ID" \
+            --team-id "$NOTARY_TEAM" \
+            --password "$NOTARY_PASSWORD" \
+            --wait
+          xcrun stapler staple "$APP"
+          # Rebuild DMG from the stapled app only (do not recompile).
+          rm -f "$DMG"
+          STAGE="$(mktemp -d "${TMPDIR:-/tmp}/clipdictate-dmg.XXXXXX")"
+          ditto "$APP" "$STAGE/ClipDictate.app"
+          ln -s /Applications "$STAGE/Applications"
+          hdiutil create -volname "ClipDictate" \
+            -srcfolder "$STAGE" \
+            -ov -format UDZO \
+            "$DMG"
+          rm -rf "$STAGE"
+          ls -lh "$DMG"
+      - name: Locate DMG
+        id: dmg
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DMG="dist/ClipDictate-${VERSION}.dmg"
+          test -f "$DMG"
+          echo "path=$DMG" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename "$DMG")" >> "$GITHUB_OUTPUT"
+          ls -lh "$DMG"
+
+      - name: Extract release notes
+        id: notes
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          mkdir -p /tmp
+          sed "s/{version}/$VERSION/g" .github/release_template.md > /tmp/release_notes.md
+          if [[ -f CHANGELOG.md ]]; then
+            CHANGELOG=$(awk '
+              /^## \[/ { if (found) exit; found=1; next }
+              found { print }
+            ' CHANGELOG.md)
+            printf '\n---\n\n## Changes in this release\n\n' >> /tmp/release_notes.md
+            echo "$CHANGELOG" >> /tmp/release_notes.md
+          fi
+          cat /tmp/release_notes.md
+
+      - name: Ensure tag exists (workflow_dispatch)
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          if ! git rev-parse "$TAG" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag "$TAG"
+            git push origin "$TAG"
+          fi
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          DMG: ${{ steps.dmg.outputs.path }}
+        run: |
+          PRERELEASE_FLAG=""
+          [[ "$TAG" == *-* ]] && PRERELEASE_FLAG="--prerelease"
+          gh release create "$TAG" \
+            --title "ClipDictate $TAG" \
+            --notes-file /tmp/release_notes.md \
+            $PRERELEASE_FLAG \
+            "$DMG"

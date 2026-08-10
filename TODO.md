@@ -15,7 +15,7 @@ Agent skills: `verify-pipeline`, `local-install`, `workflow-smoke`, `macos-menub
 
 - **Current (0.1.10):** Apple Development signing (Team `23KDS46W6C`) so Mic / Input Monitoring survive rebuilds. Identity: `Secrets/codesign-identity.txt`.
 - **Next:** Grant permissions once on this signed build → smoke → mark daily-driver OK.
-- **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh`
+- **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · tag `v*` for DMG release
 
 ---
 
@@ -66,3 +66,9 @@ open ~/Applications/ClipDictate.app --args --show-settings
 App Store, sandbox, StoreKit, fair-usage, BYOK → [`TODO_APPSTORE.md`](TODO_APPSTORE.md)  
 Cost notes → [`docs/cost-roi-v2.md`](docs/cost-roi-v2.md)  
 Cleanup prompt (reference) → [`docs/cleanup-prompt.md`](docs/cleanup-prompt.md)
+
+### GitHub Releases (OSS download path)
+
+- Tag `vX.Y.Z` (or run **Release** workflow_dispatch) → builds `ClipDictate-X.Y.Z.dmg`
+- Optional secrets for Gatekeeper-clean builds: `DEVELOPER_ID_CERT_P12`, `DEVELOPER_ID_CERT_PASSWORD`, `DEVELOPER_ID_APP`, `KEYCHAIN_PASSWORD`, plus notarization `APPLE_ID` / `NOTARY_TEAM` / `NOTARY_PASSWORD`
+- Without those secrets, CI publishes an **ad-hoc** DMG (right-click → Open on first launch)

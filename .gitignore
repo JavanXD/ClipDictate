@@ -8,6 +8,10 @@ xcuserdata/
 .build/
 .swiftpm/
 
+# Release artifacts
+dist/
+*.dmg
+
 # Misc
 .DS_Store
 **/.DS_Store

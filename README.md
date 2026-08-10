@@ -69,6 +69,20 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 
 ## Quick start
 
+### Download (easiest)
+
+Download the latest `ClipDictate-x.x.x.dmg` from the [Releases](../../releases) page, open it, and drag **ClipDictate** to Applications.
+
+> **First launch warning:** if macOS shows _"ClipDictate can't be opened because it is from an unidentified developer"_, right-click the app icon and choose **Open**. You only need to do this once. Notarized builds (Developer ID secrets configured in CI) skip this prompt.
+
+Then:
+
+1. Look near the clock for **mic + “Dictate”**
+2. Grant **Microphone** and **Input Monitoring**
+3. Open Settings and paste an OpenAI API key with billing credit
+
+### Build from source
+
 ```bash
 git clone https://github.com/JavanXD/ClipDictate.git
 cd ClipDictate
@@ -80,13 +94,20 @@ cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 ./scripts/install-local.sh
 ```
 
-Then grant **Microphone** and **Input Monitoring** once for `~/Applications/ClipDictate.app`.
+Grant **Microphone** and **Input Monitoring** once for `~/Applications/ClipDictate.app`.
 
-Look near the clock for **mic + “Dictate”** (or the menu-bar overflow / Control Center extras on recent macOS).
+### Make a release DMG locally
+
+```bash
+./scripts/package-dmg.sh
+# → dist/ClipDictate-<version>.dmg
+```
+
+Tagging `v*` on GitHub runs [.github/workflows/release.yml](.github/workflows/release.yml) and publishes the DMG to Releases (ad-hoc unless Developer ID + notarization secrets are set).
 
 ### Signing tip (keeps permissions across rebuilds)
 
-Prefer an Apple Development certificate. The installer auto-detects one, or set:
+Prefer an Apple Development certificate for local daily builds. The installer auto-detects one, or set:
 
 ```bash
 cp Secrets/codesign-identity.txt.example Secrets/codesign-identity.txt
@@ -122,12 +143,12 @@ Hold shortcut → record → release → OpenAI transcribe
 |------|---------|
 | `Sources/ClipDictate/` | App source |
 | `Packaging/` | `Info.plist`, icons, local entitlements |
-| `scripts/` | `verify.sh`, `install-local.sh`, `seed-local-api-key.sh` |
-| `Tests/` | Unit tests |
+| `scripts/` | `verify.sh`, `install-local.sh`, `package-app.sh`, `package-dmg.sh` |
 | `docs/images/` | README screenshots |
 | `docs/cleanup-prompt.md` | Cleanup system prompt reference |
 | `docs/cost-roi-v2.md` | App Store pricing notes |
 | `Secrets/*.example` | Templates for local secrets (real files are gitignored) |
+| `CHANGELOG.md` | Release notes source for GitHub Releases |
 | `TODO.md` | Open work (permissions, smoke, daily-driver) |
 | `TODO_APPSTORE.md` | Future App Store / monetization |
 
