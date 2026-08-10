@@ -42,4 +42,4 @@ Hold→transcribe→clipboard, permissions TCC, real OpenAI calls — not automa
 
 - Install: skill `local-install`
 - Human/E2E smoke: skill `workflow-smoke`
-- Tracker: `TODO_LOCAL.md`
+- Tracker: `TODO.md`

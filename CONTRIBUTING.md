@@ -34,7 +34,7 @@ Use an **Apple Development** signing identity when possible so Microphone and In
 - Run `./scripts/verify.sh` before opening a PR.
 - For menu-bar / packaging changes, also run `VERIFY_RUNTIME=1 ./scripts/verify.sh` on a Mac.
 - Do not commit secrets, API keys, or machine-specific signing identities.
-- Update the relevant tracker when behavior changes (`TODO_V1_StepByStep.md` for product; `TODO_LOCAL.md` is maintainer install smoke).
+- Update [`TODO.md`](TODO.md) when install/smoke/reliability behavior changes. Use [`TODO_APPSTORE.md`](TODO_APPSTORE.md) only for store/monetization work.
 
 ## Code of conduct
 

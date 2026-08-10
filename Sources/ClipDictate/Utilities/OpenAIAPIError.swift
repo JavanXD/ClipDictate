@@ -144,46 +144,30 @@ enum OpenAIAPIError {
     }
 
     private static func friendlyQuotaMessage(_ details: Details) -> String {
-        var parts: [String] = [
-            "OpenAI quota/billing blocked this request (HTTP \(details.statusCode))."
-        ]
-        if let message = details.message, !message.isEmpty {
-            parts.append(message)
-        } else {
-            parts.append("Check platform.openai.com → Settings → Billing / Usage, and that this API key has paid credit.")
+        if let message = details.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+            return message
         }
-        if let code = details.code, !code.isEmpty {
-            parts.append("[\(code)]")
-        }
-        return parts.joined(separator: " ")
+        return "No OpenAI API credit left. Add credit at platform.openai.com → Billing."
     }
 
     private static func friendlyRateLimitMessage(_ details: Details) -> String {
-        var parts: [String] = [
-            "OpenAI rate limit (HTTP 429) — too many requests right now."
-        ]
-        if let message = details.message, !message.isEmpty {
-            parts.append(message)
-        } else {
-            parts.append("Wait a moment and try again.")
+        if let message = details.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+            return message
         }
-        if let code = details.code, !code.isEmpty {
-            parts.append("[\(code)]")
-        }
-        return parts.joined(separator: " ")
+        return "OpenAI is busy right now. Wait a moment and try again."
     }
 
     private static func friendlyAccessMessage(_ details: Details) -> String {
-        if let message = details.message, !message.isEmpty {
-            return "OpenAI access denied (HTTP \(details.statusCode)): \(message)"
+        if let message = details.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+            return message
         }
-        return "OpenAI access denied (HTTP \(details.statusCode)). The key may lack access to this model or endpoint."
+        return "OpenAI denied access to this model. Try another model in Settings."
     }
 
     private static func friendlyModelMessage(_ details: Details) -> String {
-        if let message = details.message, !message.isEmpty {
-            return "OpenAI model/endpoint not found (HTTP 404): \(message)"
+        if let message = details.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
+            return message
         }
-        return "OpenAI model/endpoint not found (HTTP 404). Pick another transcription model in Settings."
+        return "That model wasn’t found. Pick another transcription model in Settings."
     }
 }

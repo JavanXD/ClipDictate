@@ -22,11 +22,11 @@ enum AppError: Error {
         case .microphoneDenied:
             return "Microphone access is required. Open ClipDictate Settings and enable Microphone permission.".loc
         case .invalidAPIKey:
-            return "OpenAI API key missing or rejected (HTTP 401). Check Secrets/openai_api_key.txt or paste a valid key in Settings.".loc
+            return "This API key was rejected. Paste a valid key in Settings.".loc
         case .rateLimited(let detail):
-            return detail ?? "OpenAI rate limit (HTTP 429). Wait a moment and try again.".loc
+            return detail ?? "OpenAI is busy right now. Wait a moment and try again.".loc
         case .insufficientQuota(let detail):
-            return detail ?? "OpenAI quota/billing blocked this request. Add credit at platform.openai.com (not a ChatGPT Plus subscription).".loc
+            return detail ?? "No OpenAI API credit left. Add credit under Billing (a ChatGPT plan won’t cover this).".loc
         case .timeout:
             return "Request timed out".loc
         case .emptyTranscript:
@@ -36,7 +36,7 @@ enum AppError: Error {
         case .networkFailure:
             return "Network error. Check your connection and try again.".loc
         case .inputMonitoringDenied:
-            return "Input Monitoring is required for the press-and-hold shortcut. Open ClipDictate Settings and enable Input Monitoring.".loc
+            return "Input Monitoring is required for the shortcut. Open Settings and turn it on.".loc
         case .transcriptionFailed(let message):
             return message
         case .cleanupFailed(let message):
@@ -54,11 +54,11 @@ enum AppError: Error {
         case .microphoneDenied:
             return "Microphone access required".loc
         case .invalidAPIKey:
-            return "API key missing or invalid".loc
+            return "API key not accepted".loc
         case .rateLimited:
-            return "Rate limited — try again".loc
+            return "Busy — try again".loc
         case .insufficientQuota:
-            return "OpenAI quota / billing".loc
+            return "Out of credit".loc
         case .timeout:
             return "Request timed out".loc
         case .emptyTranscript:

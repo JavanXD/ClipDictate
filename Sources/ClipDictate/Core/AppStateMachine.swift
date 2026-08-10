@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var availableTranscriptionModels: [String] = []
     @Published private(set) var availableCleanupModels: [String] = []
     @Published private(set) var modelAvailabilityState: ModelAvailabilityState = .idle
+    @Published private(set) var apiKeyHealth: APIKeyHealth = .idle
     @Published private(set) var inputMonitoringState: InputMonitoringState = .unknown
 
     let settingsStore: SettingsStore
@@ -117,15 +118,12 @@ final class AppModel: ObservableObject {
         modelRefreshTask = Task { await refreshModelAvailabilityIfPossibleAsync() }
     }
 
-    /// Verifies the API key by calling `/v1/models` and updates `available*Models`.
-    /// - Returns: `true` if the key is accepted by OpenAI.
+    /// Verifies the API key (auth + billing probe) and updates model lists.
+    /// - Returns: `true` only when the key can perform paid API usage.
     @MainActor
     func verifyAPIKeyAndLoadModels() async -> Bool {
         await refreshModelAvailabilityIfPossibleAsync()
-        if case .ready = modelAvailabilityState {
-            return true
-        }
-        return false
+        return apiKeyHealth.isUsableForDictation
     }
 
     private func refreshModelAvailabilityIfPossibleAsync() async {
@@ -148,39 +146,76 @@ final class AppModel: ObservableObject {
             availableTranscriptionModels = []
             availableCleanupModels = []
             modelAvailabilityState = .idle
+            apiKeyHealth = .missing
+            return
+        }
+
+        guard APIKeyResolver.hasStoredKey(reference: apiKeyReference) else {
+            guard generation == modelRefreshGeneration else { return }
+            availableTranscriptionModels = []
+            availableCleanupModels = []
+            modelAvailabilityState = .idle
+            apiKeyHealth = .missing
             return
         }
 
         modelAvailabilityState = .loading
+        apiKeyHealth = .checking
 
         do {
             let apiKey = try APIKeyResolver.resolve(reference: apiKeyReference)
-            let ids = try await openAIModelsClient.listModels(apiKey: apiKey)
+            let health = await openAIModelsClient.checkAccountHealth(apiKey: apiKey)
             guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
 
-            availableTranscriptionModels = candidatesTranscription.filter { ids.contains($0) }
-            availableCleanupModels = candidatesCleanup.filter { ids.contains($0) }
+            apiKeyHealth = health
 
-            // Auto-repair selections if current ones aren't available.
-            if !availableTranscriptionModels.isEmpty,
-               !availableTranscriptionModels.contains(settingsStore.settings.transcriptionModel),
-               let first = availableTranscriptionModels.first {
-                settingsStore.update { $0.transcriptionModel = first }
+            switch health.kind {
+            case .ready(let ready):
+                availableTranscriptionModels = ready.transcriptionModels
+                availableCleanupModels = ready.cleanupModels
+                modelAvailabilityState = .ready
+
+                if !availableTranscriptionModels.isEmpty,
+                   !availableTranscriptionModels.contains(settingsStore.settings.transcriptionModel),
+                   let first = availableTranscriptionModels.first {
+                    settingsStore.update { $0.transcriptionModel = first }
+                }
+
+                if !availableCleanupModels.isEmpty,
+                   !availableCleanupModels.contains(settingsStore.settings.cleanupModel),
+                   let first = availableCleanupModels.first {
+                    settingsStore.update { $0.cleanupModel = first }
+                }
+
+            case .invalidKey(let detail), .noCredits(let detail), .error(let detail):
+                availableTranscriptionModels = candidatesTranscription
+                availableCleanupModels = candidatesCleanup
+                modelAvailabilityState = .error(detail)
+
+            case .idle, .checking, .missing:
+                availableTranscriptionModels = []
+                availableCleanupModels = []
+                modelAvailabilityState = .idle
             }
-
-            if !availableCleanupModels.isEmpty,
-               !availableCleanupModels.contains(settingsStore.settings.cleanupModel),
-               let first = availableCleanupModels.first {
-                settingsStore.update { $0.cleanupModel = first }
-            }
-
-            modelAvailabilityState = .ready
         } catch let appError as AppError {
             guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
+            availableTranscriptionModels = []
+            availableCleanupModels = []
             modelAvailabilityState = .error(appError.userFacingMessage)
+            switch appError {
+            case .invalidAPIKey:
+                apiKeyHealth = APIKeyHealth(kind: .invalidKey(detail: appError.userFacingMessage))
+            case .insufficientQuota(let detail):
+                apiKeyHealth = APIKeyHealth(kind: .noCredits(detail: detail ?? appError.userFacingMessage))
+            default:
+                apiKeyHealth = APIKeyHealth(kind: .error(detail: appError.userFacingMessage))
+            }
         } catch {
             guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
+            availableTranscriptionModels = []
+            availableCleanupModels = []
             modelAvailabilityState = .error("Could not load available models.")
+            apiKeyHealth = APIKeyHealth(kind: .error(detail: "Could not verify OpenAI account."))
         }
     }
 
@@ -258,9 +293,15 @@ final class AppModel: ObservableObject {
     }
 
     func copyJob(_ job: TranscriptJob, preferCleaned: Bool) {
-        let text = preferCleaned ? (job.cleanedTranscript ?? job.rawTranscript) : job.rawTranscript
-        guard let text,
-              !text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty
+        let candidate: String?
+        if preferCleaned {
+            candidate = job.cleanedTranscript ?? job.rawTranscript ?? job.errorMessage
+        } else {
+            candidate = job.rawTranscript ?? job.errorMessage
+        }
+
+        guard let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !text.isEmpty
         else { return }
 
         do {

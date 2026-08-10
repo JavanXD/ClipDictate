@@ -1,10 +1,19 @@
-# ClipDictate - App Store Publishing TODO
+# ClipDictate — App Store (later)
 
-This checklist consolidates everything required to publish and operate ClipDictate on the App Store.
+Secondary tracker. Day-to-day open work lives in [`TODO.md`](TODO.md).
 
-It intentionally does not cover core product/workflow implementation (hotkey -> record -> transcribe -> clipboard + optional cleanup); that work remains in `TODO_V1_StepByStep.md`.
+Cost / pricing notes: [`docs/cost-roi-v2.md`](docs/cost-roi-v2.md).
 
-## Sandbox + Review-Critical Configuration
+## Order
+
+1. Sandbox + review-critical config  
+2. Packaging / notarization / TestFlight  
+3. App Store Connect + review notes  
+4. Monetization (subscription, fair-usage cap, BYOK)
+
+---
+
+## 1. Sandbox + Review-Critical Configuration
 - [ ] Enable App Sandbox and outgoing network connections. (macOS app review requirement)
 - [ ] Add `NSMicrophoneUsageDescription` to `Info.plist`.
 - [ ] Add required entitlements for microphone + network in sandbox.
@@ -12,7 +21,7 @@ It intentionally does not cover core product/workflow implementation (hotkey -> 
 Definition of done:
 - [ ] App can request microphone permission and successfully reach your transcription backend under sandbox.
 
-## Packaging + Distribution (Code Signing, Notarization, TestFlight)
+## 2. Packaging + Distribution (Code Signing, Notarization, TestFlight)
 - [ ] Add code signing, notarization, and app icon.
 - [ ] Implement launch-at-login helper if needed.
 - [ ] Beta distribution plan:
@@ -23,7 +32,7 @@ Definition of done:
 Definition of done (packaging):
 - [ ] Release build runs on a clean machine and behaves as expected.
 
-## App Store Connect & Review Checklist
+## 3. App Store Connect & Review Checklist
 - [ ] Create an App Store Connect app record (bundle ID, SKU, versioning, build submission).
 - [ ] Configure signing (certificates/profiles) so CI/local releases can produce consistent release artifacts.
 - [ ] Create/confirm in-app purchases (subscription product IDs) in App Store Connect.
@@ -43,8 +52,7 @@ Definition of done (packaging):
 Definition of done (review):
 - [ ] App submission is accepted and subscription purchases can be tested in TestFlight.
 
-## Subscription Monetization + Fair Usage Cap + BYOK (StoreKit 2)
-This section consolidates the previous `TODO_V2_StepByStep.md` work items.
+## 4. Subscription Monetization + Fair Usage Cap + BYOK (StoreKit 2)
 
 Goal: Monetize with App Store subscriptions only, enforce a fair-usage cap that stops usage, and optionally allow paying “advanced” users to continue using BYOK (their own OpenAI key) after they hit the cap.
 

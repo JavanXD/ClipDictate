@@ -45,4 +45,4 @@ Prefer also launching the **installed** `.app` (see skill `local-install`), not 
 
 ## Reporting
 
-Return a short pass/fail table. Update `TODO_LOCAL.md` smoke section when this is a release/install gate.
+Return a short pass/fail table. Update `TODO.md` smoke section when this is a release/install gate.

@@ -17,8 +17,7 @@ final class OpenAIAPIErrorTests: XCTestCase {
             return XCTFail("expected insufficientQuota, got \(error)")
         }
         XCTAssertEqual(error.code, "insufficient_quota")
-        XCTAssertTrue(detail?.localizedCaseInsensitiveContains("quota") == true)
-        XCTAssertFalse(error.userFacingMessage.localizedCaseInsensitiveContains("rate limited (try again)"))
+        XCTAssertEqual(detail, "You exceeded your current quota, please check your plan and billing details.")
     }
 
     func testMapsTrueRateLimit429() throws {
@@ -35,8 +34,7 @@ final class OpenAIAPIErrorTests: XCTestCase {
         guard case .rateLimited(let detail) = error else {
             return XCTFail("expected rateLimited, got \(error)")
         }
-        XCTAssertTrue(detail?.localizedCaseInsensitiveContains("rate limit") == true)
-        XCTAssertTrue(detail?.contains("[rate_limit_exceeded]") == true)
+        XCTAssertEqual(detail, "Rate limit reached for gpt-4o-mini-transcribe")
     }
 
     func testMaps401ToInvalidAPIKey() {

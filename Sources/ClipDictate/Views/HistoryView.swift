@@ -7,22 +7,23 @@ struct HistoryView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("History")
-                    .font(.subheadline)
-                Spacer()
+                Spacer(minLength: 0)
                 Button("Clear") {
                     appModel.historyStore.clear()
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .disabled(appModel.historyStore.jobs.isEmpty)
+                .help("Delete all saved transcripts")
             }
 
             if appModel.historyStore.jobs.isEmpty {
                 Text("No transcripts yet.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(appModel.historyStore.jobs) { job in
                             HistoryRow(job: job)
                         }
@@ -74,56 +75,72 @@ private struct HistoryRow: View {
             && hasRaw
             && !hasCleaned
 
-        VStack(alignment: .leading, spacing: 8) {
-            Text(displayText)
-                .lineLimit(nil)
-                .font(.body)
-                .foregroundStyle(transcriptPreview.isEmpty ? .red : .primary)
-                .textSelection(.enabled)
+        let trimmedError = (job.errorMessage ?? "")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let canCopyAnything = hasRaw || hasCleaned || !trimmedError.isEmpty
 
-            Text(metaText(durationText: durationText))
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                Text(displayText)
+                    .lineLimit(2)
+                    .truncationMode(.tail)
+                    .font(.body)
+                    .foregroundStyle(transcriptPreview.isEmpty ? .red : .primary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                HStack(spacing: 6) {
+                    if canCopyAnything {
+                        Button {
+                            appModel.copyJob(job, preferCleaned: true)
+                        } label: {
+                            Image(systemName: "doc.on.clipboard")
+                                .font(.system(size: 13))
+                        }
+                        .buttonStyle(.borderless)
+                        .help(copyHelpText(hasRaw: hasRaw, hasCleaned: hasCleaned))
+
+                        if hasRaw && hasCleaned {
+                            Button {
+                                appModel.copyJob(job, preferCleaned: false)
+                            } label: {
+                                Image(systemName: "doc.on.doc")
+                                    .font(.system(size: 13))
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Copy raw transcript")
+                        }
+                    }
+
+                    if canRetryCleanup {
+                        Button("Retry") {
+                            Task { await appModel.retryCleanup(for: job) }
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Re-run cleanup for this transcript")
+                    }
+                }
                 .font(.footnote)
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 8) {
-                if hasRaw {
-                    Button {
-                        appModel.copyJob(job, preferCleaned: false)
-                    } label: {
-                        Image(systemName: "doc.on.clipboard")
-                            .font(.system(size: 13))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Copy raw transcript")
-                }
-
-                if hasCleaned {
-                    Button {
-                        appModel.copyJob(job, preferCleaned: true)
-                    } label: {
-                        Image(systemName: "doc.on.doc")
-                            .font(.system(size: 13))
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Copy cleaned transcript")
-                }
-
-                if canRetryCleanup {
-                    Button("Retry cleanup") {
-                        Task { await appModel.retryCleanup(for: job) }
-                    }
-                    .buttonStyle(.borderless)
-                    .help("Re-run cleanup for this transcript")
-                }
-
-                Spacer()
-
-                Button("Delete") {
-                    appModel.deleteHistoryJob(job.id)
-                }
-                .buttonStyle(.bordered)
             }
-            .font(.footnote)
+
+            HStack(alignment: .center, spacing: 8) {
+                Text(metaText(durationText: durationText))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+
+                Button {
+                    appModel.deleteHistoryJob(job.id)
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                }
+                .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
+                .help("Delete this transcript")
+            }
         }
         .padding(10)
         .background(.regularMaterial)
@@ -138,5 +155,10 @@ private struct HistoryRow: View {
             return job.createdAt.formatted(date: .abbreviated, time: .shortened)
         }
     }
-}
 
+    private func copyHelpText(hasRaw: Bool, hasCleaned: Bool) -> String {
+        if hasCleaned { return "Copy cleaned transcript" }
+        if hasRaw { return "Copy transcript" }
+        return "Copy error message"
+    }
+}

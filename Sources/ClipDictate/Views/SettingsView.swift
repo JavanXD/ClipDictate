@@ -19,6 +19,7 @@ struct SettingsView: View {
     private let correctionDefaultMatchCase: Bool = false
 
     @State private var historyLengthDraft: Double = 20
+    @State private var setupDetailsExpanded: Bool = false
 
     private var apiKeyReference: String {
         appModel.settingsStore.settings.apiKeyReference
@@ -32,6 +33,12 @@ struct SettingsView: View {
         hasStoredAPIKey || !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    private var isSetupComplete: Bool {
+        micPermission == .granted
+            && appModel.inputMonitoringState == .granted
+            && appModel.apiKeyHealth.isCompleteForSetupChecklist
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -41,58 +48,98 @@ struct SettingsView: View {
                     description: "Complete these 3 steps to start dictating.",
                     bodyLeadingInset: 0
                 ) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        StepRow(
-                            stepNumber: 1,
-                            title: "Microphone",
-                            statusText: micPermission == .granted ? "Enabled" : "Required",
-                            systemStatusImage: micPermission == .granted ? "checkmark.circle.fill" : "exclamationmark.circle",
-                            isComplete: micPermission == .granted
-                        ) {
-                            if micPermission != .granted {
-                                Button("Request") { requestMicrophoneAccess() }
-                                    .buttonStyle(.bordered)
+                    if isSetupComplete && !setupDetailsExpanded {
+                        Button {
+                            setupDetailsExpanded = true
+                        } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "checkmark.circle.fill")
+                                    .foregroundStyle(.green)
+                                Text("Setup complete")
+                                    .font(.subheadline.weight(.medium))
+                                Spacer(minLength: 0)
+                                Text("Show details")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
                             }
+                            .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 2)
+                    } else {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if isSetupComplete {
+                                Button {
+                                    setupDetailsExpanded = false
+                                } label: {
+                                    HStack {
+                                        Spacer(minLength: 0)
+                                        Text("Hide details")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                .buttonStyle(.plain)
+                            }
 
-                        StepRow(
-                            stepNumber: 2,
-                            title: "Input Monitoring",
-                            statusText: inputMonitoringStatusText,
-                            systemStatusImage: "lock.open",
-                            isComplete: appModel.inputMonitoringState == .granted,
-                            accessoryActionTitle: "Open Input Monitoring",
-                            accessoryAction: { openInputMonitoringPrivacy() }
-                        ) {
-                            if appModel.inputMonitoringState != .granted {
-                                VStack(alignment: .leading, spacing: 6) {
-                                    Button("Request access") {
-                                        requestInputMonitoringAccess()
+                            StepRow(
+                                stepNumber: 1,
+                                title: "Microphone",
+                                statusText: micPermission == .granted ? "Enabled" : "Required",
+                                systemStatusImage: micPermission == .granted ? "checkmark.circle.fill" : "exclamationmark.circle",
+                                isComplete: micPermission == .granted
+                            ) {
+                                if micPermission != .granted {
+                                    Button("Request") { requestMicrophoneAccess() }
+                                        .buttonStyle(.bordered)
+                                }
+                            }
+
+                            StepRow(
+                                stepNumber: 2,
+                                title: "Input Monitoring",
+                                statusText: inputMonitoringStatusText,
+                                systemStatusImage: "lock.open",
+                                isComplete: appModel.inputMonitoringState == .granted,
+                                accessoryActionTitle: "Open Input Monitoring",
+                                accessoryAction: { openInputMonitoringPrivacy() }
+                            ) {
+                                if appModel.inputMonitoringState != .granted {
+                                    VStack(alignment: .leading, spacing: 6) {
+                                        Button("Request access") {
+                                            requestInputMonitoringAccess()
+                                        }
+                                        .buttonStyle(.bordered)
+                                        Button("Reveal ClipDictate.app") {
+                                            Permissions.revealApplicationBundle()
+                                        }
+                                        .buttonStyle(.borderless)
+                                        Text("If ClipDictate isn’t in the list, click “+” and choose the app that was just revealed.")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                            .fixedSize(horizontal: false, vertical: true)
                                     }
-                                    .buttonStyle(.bordered)
-                                    Button("Reveal ClipDictate.app") {
-                                        Permissions.revealApplicationBundle()
-                                    }
-                                    .buttonStyle(.borderless)
-                                    Text("If ClipDictate is missing from the list, click “+” in that pane and choose the revealed app.")
+                                }
+                            }
+
+                            StepRow(
+                                stepNumber: 3,
+                                title: "OpenAI API key",
+                                statusText: apiKeyStepStatusText,
+                                systemStatusImage: appModel.apiKeyHealth.systemImage,
+                                isComplete: appModel.apiKeyHealth.isCompleteForSetupChecklist
+                            ) {
+                                if !hasAPIKey {
+                                    Text("Paste your key in the section below, then click Save.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                } else if case .noCredits = appModel.apiKeyHealth.kind {
+                                    Text("Key is saved, but there’s no credit left. Add credit under Billing below (a ChatGPT plan won’t work).")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
-                            }
-                        }
-
-                        StepRow(
-                            stepNumber: 3,
-                            title: "OpenAI API key",
-                            statusText: hasAPIKey ? "Saved" : "Missing",
-                            systemStatusImage: hasAPIKey ? "checkmark.circle.fill" : "key.slash",
-                            isComplete: hasAPIKey
-                        ) {
-                            if !hasAPIKey {
-                                Text("Paste your key above, then Save.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -101,49 +148,49 @@ struct SettingsView: View {
                 SettingsCard(
                     systemImage: "key.fill",
                     title: "API key",
-                    description: "Stored encrypted on this Mac (no Keychain prompts). Needed for transcription and cleanup."
+                    description: "Stays on this Mac. You need an OpenAI API key with credit. A ChatGPT plan does not pay for this."
                 ) {
-                    SecureField("OpenAI API key", text: $apiKeyDraft)
+                    SecureField("Paste your OpenAI API key (starts with sk-)", text: $apiKeyDraft)
 
                     HStack {
                         Button("Save") { saveApiKey() }
                             .buttonStyle(.borderedProminent)
                         if hasStoredAPIKey {
-                            Button("Remove saved key") { removeSavedApiKey() }
+                            Button("Remove") { removeSavedApiKey() }
                                 .buttonStyle(.bordered)
                         }
-                        if let apiKeyStatus {
-                            Text(apiKeyStatus)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        Button("Check key") {
+                            Task { @MainActor in
+                                apiKeyStatus = nil
+                                _ = await appModel.verifyAPIKeyAndLoadModels()
+                                syncApiKeyStatusFromHealth()
+                            }
                         }
+                        .buttonStyle(.bordered)
+                        .disabled(!hasAPIKey || appModel.apiKeyHealth.kind == .checking)
                     }
 
+                    apiKeyHealthPanel
+
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Get it from OpenAI:")
+                        Text("Need a key?")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
 
                         HStack(spacing: 12) {
-                            Link("API keys page", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                            Button("How") { openHowToGetApiKey() }
-                                .buttonStyle(.borderless)
+                            Link("Get an API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                            Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
                         }
-
-                        Text("Example prefix: `sk-`")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
                     }
                 }
 
                 SettingsCard(
                     systemImage: "wand.and.stars",
                     title: "Auto mode",
-                    description: "Simple mode. Most people only need to set an API key."
+                    description: "Recommended for most people. Turn this off only if you want to change models or shortcuts."
                 ) {
                     VStack(alignment: .leading, spacing: 8) {
-                        Toggle("Use automatic defaults".loc, isOn: $autoModeDraft)
+                        Toggle("Use recommended defaults".loc, isOn: $autoModeDraft)
                             .onChange(of: autoModeDraft) { _, isEnabled in
                                 appModel.settingsStore.update { $0.autoMode = isEnabled }
                                 if isEnabled {
@@ -153,8 +200,8 @@ struct SettingsView: View {
 
                         Text(
                             autoModeDraft
-                            ? "Advanced options are hidden. Disable Auto mode to tune shortcut, language, models, cleanup, memory, and history.".loc
-                            : "Advanced options are visible below.".loc
+                            ? "Extra options are hidden. Turn Auto mode off to change shortcut, language, models, cleanup, and more.".loc
+                            : "Extra options are shown below.".loc
                         )
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -350,16 +397,17 @@ struct SettingsView: View {
                                                     .font(.footnote)
                                                     .foregroundStyle(.secondary)
 
-                                                HStack(spacing: 8) {
+                                                LazyVGrid(
+                                                    columns: [GridItem(.adaptive(minimum: 120), spacing: 8)],
+                                                    alignment: .leading,
+                                                    spacing: 8
+                                                ) {
                                                     Button("Light") { setCleanupCustomInstructions(lightCleanupSuggestion) }
                                                         .buttonStyle(.bordered)
                                                     Button("Email") { setCleanupCustomInstructions(emailCleanupSuggestion) }
                                                         .buttonStyle(.bordered)
                                                     Button("Tech") { setCleanupCustomInstructions(techTermsCleanupSuggestion) }
                                                         .buttonStyle(.bordered)
-                                                }
-
-                                                HStack(spacing: 8) {
                                                     Button("DE -> EN Tech Journal") { setCleanupCustomInstructions(germanToEnglishTechJournalSuggestion) }
                                                         .buttonStyle(.bordered)
                                                     Button("Meeting Summary EN") { setCleanupCustomInstructions(meetingSummaryEnglishSuggestion) }
@@ -391,57 +439,109 @@ struct SettingsView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                SettingsCard(
-                    systemImage: "arrow.triangle.2.circlepath",
-                    title: "Auto-fix (memory)",
-                    description: "Automatically replace words that are often misheard."
-                ) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("Auto-fix common mistakes", isOn: correctionsEnabledBinding)
-
-                        if appModel.settingsStore.settings.correctionsEnabled {
+                        SettingsCard(
+                            systemImage: "arrow.triangle.2.circlepath",
+                            title: "Auto-fix (memory)",
+                            description: "Automatically replace words that are often misheard."
+                        ) {
                             VStack(alignment: .leading, spacing: 10) {
-                                HStack(spacing: 8) {
-                                    TextField("Misheard", text: $correctionFromDraft)
-                                    Text("→")
-                                    TextField("Replace with", text: $correctionToDraft)
-                                }
+                                Toggle("Auto-fix common mistakes", isOn: correctionsEnabledBinding)
 
-                                Button("Add rule") { addCorrectionRule() }
-                                    .buttonStyle(.borderedProminent)
-                                    .disabled(correctionFromDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
-                                              correctionToDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                if appModel.settingsStore.settings.correctionsEnabled {
+                                    VStack(alignment: .leading, spacing: 10) {
+                                        HStack(spacing: 8) {
+                                            TextField("Misheard", text: $correctionFromDraft)
+                                            Text("→")
+                                            TextField("Replace with", text: $correctionToDraft)
+                                        }
 
-                                Text("Example: `ht` → `how to`")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                        Button("Add rule") { addCorrectionRule() }
+                                            .buttonStyle(.borderedProminent)
+                                            .disabled(correctionFromDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+                                                      correctionToDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                                if appModel.settingsStore.settings.corrections.isEmpty {
-                                    Text("Add your first rule.")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        ForEach(appModel.settingsStore.settings.corrections) { rule in
-                                            HStack {
-                                                Text("\(rule.from) → \(rule.to)")
-                                                    .lineLimit(1)
-                                                Spacer()
-                                                Button { removeCorrectionRule(rule.id) } label: {
-                                                    Image(systemName: "trash")
+                                        Text("Example: `ht` → `how to`")
+                                            .font(.footnote)
+                                            .foregroundStyle(.secondary)
+
+                                        if appModel.settingsStore.settings.corrections.isEmpty {
+                                            Text("Add your first rule.")
+                                                .font(.footnote)
+                                                .foregroundStyle(.secondary)
+                                        } else {
+                                            VStack(alignment: .leading, spacing: 6) {
+                                                ForEach(appModel.settingsStore.settings.corrections) { rule in
+                                                    HStack {
+                                                        Text("\(rule.from) → \(rule.to)")
+                                                            .lineLimit(1)
+                                                        Spacer()
+                                                        Button { removeCorrectionRule(rule.id) } label: {
+                                                            Image(systemName: "trash")
+                                                        }
+                                                        .buttonStyle(.borderless)
+                                                    }
                                                 }
-                                                .buttonStyle(.borderless)
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+
+                        SettingsCard(
+                            systemImage: "eye",
+                            title: "Feedback",
+                            description: "On-screen HUD and optional sounds while dictating."
+                        ) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Toggle("Show HUD", isOn: showHUDBinding)
+                                    .onChange(of: appModel.settingsStore.settings.showHUD) { _, isEnabled in
+                                        if isEnabled {
+                                            appModel.previewHUD()
+                                        }
+                                    }
+
+                                if appModel.settingsStore.settings.showHUD {
+                                    Button("Preview HUD") {
+                                        appModel.previewHUD()
+                                    }
+                                    .buttonStyle(.borderless)
+                                }
+
+                                Toggle("Play sounds", isOn: playSoundsBinding)
+                            }
+                        }
+
+                        SettingsCard(
+                            systemImage: "doc.on.clipboard",
+                            title: "Clipboard & history",
+                            description: "How text is prepared for paste and how many transcripts to keep."
+                        ) {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Toggle("Paste-ready mode", isOn: pasteReadyModeBinding)
+                                Text("Trims whitespace and lightly normalizes punctuation before copying.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+
+                                Stepper(value: $historyLengthDraft, in: 5...50, step: 1) {
+                                    Text("History length: ".loc + "\(appModel.settingsStore.settings.historyLength)")
+                                }
+                                .onChange(of: historyLengthDraft) { _, newValue in
+                                    appModel.settingsStore.update { $0.historyLength = Int(newValue.rounded()) }
+                                }
+                                .onChange(of: appModel.settingsStore.settings.historyLength) { _, newValue in
+                                    historyLengthDraft = Double(newValue)
+                                }
+
+                                Button("Clear history") {
+                                    appModel.historyStore.clear()
+                                }
+                                .buttonStyle(.borderless)
+                                .help("Delete saved transcripts from local history")
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 SettingsCard(
@@ -463,94 +563,6 @@ struct SettingsView: View {
                         }
                     }
                 }
-
-                SettingsCard(
-                    systemImage: "rectangle.stack.badge.person.crop",
-                    title: "HUD & history",
-                    description: "Show quick status messages and keep recent transcripts."
-                ) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Toggle("Show HUD", isOn: showHUDBinding)
-                            .onChange(of: appModel.settingsStore.settings.showHUD) { _, isEnabled in
-                                if isEnabled {
-                                    appModel.previewHUD()
-                                }
-                            }
-
-                        Toggle("Play sounds", isOn: playSoundsBinding)
-
-                        Toggle("Paste-ready mode", isOn: pasteReadyModeBinding)
-                        Text("Trims whitespace and lightly normalizes punctuation before copying.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-
-                        HStack(spacing: 10) {
-                            Text((appModel.settingsStore.settings.showHUD ? "HUD is enabled." : "HUD is disabled.").loc)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-
-                            if appModel.settingsStore.settings.showHUD {
-                                Button("Preview HUD") {
-                                    appModel.previewHUD()
-                                }
-                                .buttonStyle(.borderless)
-                            }
-                        }
-
-                        .onChange(of: appModel.settingsStore.settings.historyLength) { _, newValue in
-                            historyLengthDraft = Double(newValue)
-                        }
-
-                        Stepper(value: $historyLengthDraft, in: 5...50, step: 1) {
-                            Text("History length: ".loc + "\(appModel.settingsStore.settings.historyLength)")
-                        }
-                        .onChange(of: historyLengthDraft) { _, newValue in
-                            appModel.settingsStore.update { $0.historyLength = Int(newValue.rounded()) }
-                        }
-
-                        Button("Clear history") {
-                            appModel.historyStore.clear()
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Delete saved transcripts from local history")
-                    }
-                }
-
-                SettingsCard(
-                    systemImage: "mic.fill",
-                    title: "Permissions",
-                    description: "Allow Microphone and Input Monitoring in macOS Settings."
-                ) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack {
-                            Text("Microphone")
-                            Spacer()
-                            Text(micPermissionLabel)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if micPermission != .granted {
-                            Button("Request Microphone Access") { requestMicrophoneAccess() }
-                                .buttonStyle(.bordered)
-                        }
-
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("If the shortcut doesn’t respond, enable Input Monitoring for ClipDictate.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                            HStack(spacing: 12) {
-                                Button("Open Input Monitoring") { openInputMonitoringPrivacy() }
-                                    .buttonStyle(.borderless)
-                                Button("Reveal ClipDictate.app") { Permissions.revealApplicationBundle() }
-                                    .buttonStyle(.borderless)
-                            }
-                            Text("Missing from the list? Click “+” and select the revealed ClipDictate.app.")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 4)
@@ -561,10 +573,86 @@ struct SettingsView: View {
             refreshMicPermission()
             autoModeDraft = appModel.settingsStore.settings.autoMode
             historyLengthDraft = Double(appModel.settingsStore.settings.historyLength)
-            // Load model lists when a key exists, without exposing key text in UI.
             if hasAPIKey {
-                appModel.refreshModelAvailabilityIfPossible()
+                Task { @MainActor in
+                    _ = await appModel.verifyAPIKeyAndLoadModels()
+                    syncApiKeyStatusFromHealth()
+                }
+            } else {
+                syncApiKeyStatusFromHealth()
             }
+        }
+    }
+
+    @ViewBuilder
+    private var apiKeyHealthPanel: some View {
+        let health = appModel.apiKeyHealth
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Image(systemName: health.systemImage)
+                    .foregroundStyle(apiKeyHealthColor)
+                Text(health.title)
+                    .font(.subheadline.weight(.semibold))
+                Spacer(minLength: 0)
+            }
+
+            Text(health.detail)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+
+            if let apiKeyStatus, apiKeyStatus != health.title {
+                Text(apiKeyStatus)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if case .noCredits = health.kind {
+                Link(
+                    "Open Billing",
+                    destination: URL(string: "https://platform.openai.com/settings/organization/billing")!
+                )
+                .font(.footnote)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(0.04))
+        )
+    }
+
+    private var apiKeyHealthColor: Color {
+        switch appModel.apiKeyHealth.kind {
+        case .ready:
+            return .green
+        case .checking:
+            return .secondary
+        case .noCredits, .invalidKey, .error:
+            return .orange
+        case .idle, .missing:
+            return .secondary
+        }
+    }
+
+    private var apiKeyStepStatusText: String {
+        if !hasAPIKey { return "Missing" }
+        switch appModel.apiKeyHealth.kind {
+        case .ready:
+            return "Ready"
+        case .checking:
+            return "Checking…"
+        case .noCredits:
+            return "Out of credit"
+        case .invalidKey:
+            return "Not accepted"
+        case .error:
+            return "Couldn’t check"
+        case .missing, .idle:
+            return "Saved"
         }
     }
 
@@ -706,18 +794,11 @@ struct SettingsView: View {
                 extra
             }
             .padding(12)
-            .background(.thinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var micPermissionLabel: String {
-        switch micPermission {
-        case .granted: return "Granted".loc
-        case .denied: return "Denied".loc
-        case .undetermined: return "Not determined".loc
-        @unknown default: return "Unknown".loc
         }
     }
 
@@ -1010,25 +1091,22 @@ struct SettingsView: View {
             hasStoredAPIKey = true
             APIKeyResolver.invalidate(reference: apiKeyReference)
             APIKeyResolver.prime(reference: apiKeyReference, apiKey: trimmed)
-            apiKeyStatus = "Verifying API key…".loc
+            apiKeyStatus = nil
 
             appModel.restartHotkeyFromCurrentSettings()
 
             Task { @MainActor in
-                let ok = await appModel.verifyAPIKeyAndLoadModels()
-                if ok {
-                    apiKeyStatus = "Saved".loc
-                } else {
-                    if case .error(let message) = appModel.modelAvailabilityState {
-                        apiKeyStatus = message
-                    } else {
-                        apiKeyStatus = "Key verification failed".loc
-                    }
-                }
+                _ = await appModel.verifyAPIKeyAndLoadModels()
+                syncApiKeyStatusFromHealth()
             }
         } catch {
-            apiKeyStatus = "Could not save API key".loc
+            apiKeyStatus = "Could not save the key.".loc
         }
+    }
+
+    private func syncApiKeyStatusFromHealth() {
+        // Status lives in the health panel; keep this only for short transient notes.
+        apiKeyStatus = nil
     }
 
     private func removeSavedApiKey() {
@@ -1077,10 +1155,6 @@ struct SettingsView: View {
     private func openInputMonitoringPrivacy() {
         Permissions.requestInputMonitoringAccess()
         Permissions.openInputMonitoringSettings()
-    }
-
-    private func openPrivacyAndSecurity() {
-        openInputMonitoringPrivacy()
     }
 
     private func openHowToGetApiKey() {

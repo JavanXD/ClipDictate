@@ -69,24 +69,45 @@ struct MenuBarRootView: View {
 
                         VStack(spacing: 6) {
                             if !fullTranscript.isEmpty {
+                                let trimmedRaw = (job.rawTranscript ?? "")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                let trimmedCleaned = (job.cleanedTranscript ?? "")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                let hasDistinctCleaned = !trimmedCleaned.isEmpty && trimmedCleaned != trimmedRaw
+
                                 Button {
                                     appModel.copyJob(job, preferCleaned: true)
                                 } label: {
-                                    Image(systemName: "doc.on.doc")
+                                    Image(systemName: "doc.on.clipboard")
                                         .font(.system(size: 13))
                                 }
                                 .buttonStyle(.borderless)
-                                .help("Copy best transcript")
-                            }
+                                .help(hasDistinctCleaned ? "Copy cleaned transcript" : "Copy transcript")
 
-                            Button {
-                                appModel.copyJob(job, preferCleaned: false)
-                            } label: {
-                                Image(systemName: "doc.on.clipboard")
-                                    .font(.system(size: 13))
+                                if hasDistinctCleaned {
+                                    Button {
+                                        appModel.copyJob(job, preferCleaned: false)
+                                    } label: {
+                                        Image(systemName: "doc.on.doc")
+                                            .font(.system(size: 13))
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Copy raw transcript")
+                                }
+                            } else {
+                                let errorText = (job.errorMessage ?? "")
+                                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                                if !errorText.isEmpty {
+                                    Button {
+                                        appModel.copyJob(job, preferCleaned: false)
+                                    } label: {
+                                        Image(systemName: "doc.on.clipboard")
+                                            .font(.system(size: 13))
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .help("Copy error message")
+                                }
                             }
-                            .buttonStyle(.borderless)
-                            .help(fullTranscript.isEmpty ? "Copy error message" : "Copy raw transcript")
                         }
                     }
                 } else {

@@ -4,7 +4,7 @@ description: >-
   Build, package, and install ClipDictate as a local macOS .app for personal daily use
   (typically ~/Applications). Use when the user asks to install locally, package an .app,
   fix launch-at-login / permissions for a personal build, refresh a device install, or
-  work through TODO_LOCAL.md packaging/smoke items.
+  work through TODO.md packaging/smoke items.
 ---
 
 # ClipDictate local install
@@ -15,7 +15,7 @@ A double-clickable (or Login Item–capable) **ClipDictate.app** on this Mac tha
 
 ## Source of truth
 
-Follow and update **`TODO_LOCAL.md`**. Product details: `TODO_V1_StepByStep.md`. Ignore App Store unless asked.
+Follow and update **`TODO.md`**. Ignore App Store unless asked.
 
 ## Canonical packaging
 
@@ -26,7 +26,7 @@ Follow and update **`TODO_LOCAL.md`**. Product details: `TODO_V1_StepByStep.md`.
 
 ## Preferred workflow
 
-1. Read `TODO_LOCAL.md` Current / Next.
+1. Read `TODO.md` Current / Next.
 2. Ensure `Secrets/openai_api_key.txt` exists (gitignored) or run `./scripts/seed-local-api-key.sh`.
 3. After code changes: `./scripts/verify.sh` (add `VERIFY_RUNTIME=1` for menu-bar probe).
 4. `./scripts/install-local.sh` → `~/Applications/ClipDictate.app`.
@@ -36,7 +36,7 @@ Follow and update **`TODO_LOCAL.md`**. Product details: `TODO_V1_StepByStep.md`.
 
 ## Do / Don't
 
-- **Do** keep one install path documented in `TODO_LOCAL.md`.
+- **Do** keep one install path documented in `TODO.md`.
 - **Do** kill older instances on launch so the installed app wins.
 - **Do** keep activation `.accessory` (see skill `macos-menubar-agent`).
 - **Do** sign with a stable Apple Development identity so Microphone / Input Monitoring survive rebuilds (`Secrets/codesign-identity.txt`).

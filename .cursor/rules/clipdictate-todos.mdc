@@ -1,5 +1,5 @@
 ---
-description: ClipDictate TODO trackers — update Local first, then V1; never invent parallel wishlists
+description: ClipDictate TODO trackers — update TODO.md first; App Store only when pursuing store
 alwaysApply: true
 ---
 
@@ -7,15 +7,14 @@ alwaysApply: true
 
 ## Which file
 
-- **Local daily driver / install / permissions / smoke** → `TODO_LOCAL.md` (primary until local install is solid).
-- **Product features / workflow acceptance** → `TODO_V1_StepByStep.md`.
-- **App Store / signing / StoreKit** → `TODO_APPSTORE.md` (only when user is pursuing store).
+- **Now (install / permissions / smoke / daily-driver)** → `TODO.md`
+- **Later (App Store / StoreKit / fair-usage)** → `TODO_APPSTORE.md` (only when user is pursuing store)
 
 ## How to update
 
 - Mark done only with evidence (script, path, or manual smoke note).
 - Partial work: check what shipped; leave a precise open follow-up.
-- Keep the top **Current / Next** section of `TODO_LOCAL.md` accurate every session that touches install or reliability.
+- Keep the top **Current / Next** section of `TODO.md` accurate every session that touches install or reliability.
 
 ## Do not
 

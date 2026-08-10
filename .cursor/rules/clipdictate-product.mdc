@@ -20,7 +20,7 @@ Ship and **keep** a **workable local install** on the developer's Mac (`~/Applic
 ## When changing behavior
 
 1. Prefer fixing the **happy path reliability** over new features.
-2. After meaningful changes, run `./scripts/verify.sh` (and `VERIFY_RUNTIME=1` for install/menu-bar). Update the relevant TODO (`TODO_LOCAL.md` first for install/smoke; else `TODO_V1_StepByStep.md`).
+2. After meaningful changes, run `./scripts/verify.sh` (and `VERIFY_RUNTIME=1` for install/menu-bar). Update [`TODO.md`](TODO.md) for install/smoke/reliability.
 3. For menu-bar / packaging / activation / status-item work, follow skill `macos-menubar-agent`.
 4. Do not expand into App Store / StoreKit / server caps unless the user asks.
 
@@ -28,6 +28,5 @@ Ship and **keep** a **workable local install** on the developer's Mac (`~/Applic
 
 | Tracker | Use for |
 |---------|---------|
-| `TODO_LOCAL.md` | Personal workable `.app` install + smoke |
-| `TODO_V1_StepByStep.md` | Product/workflow feature checklist |
-| `TODO_APPSTORE.md` | Store packaging only (later) |
+| `TODO.md` | Personal workable `.app` install + smoke + open work |
+| `TODO_APPSTORE.md` | Store packaging / monetization only (later) |
