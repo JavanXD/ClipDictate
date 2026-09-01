@@ -1,7 +1,6 @@
 import Foundation
 
 final class OpenAITranscriptionClient {
-    private let apiBaseURL = URL(string: "https://api.openai.com/v1")!
     private let session: URLSession
 
     init(session: URLSession? = nil) {
@@ -21,14 +20,13 @@ final class OpenAITranscriptionClient {
     }
 
     func transcribe(audioURL: URL, job: TranscriptJob, settings: AppSettings) async throws -> TranscriptionOutcome {
-        let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
         try Self.validateAudioFileForUpload(audioURL)
 
-        // Multipart upload to /audio/transcriptions.
-        let endpoint = apiBaseURL.appendingPathComponent("audio/transcriptions")
+        // Multipart upload to /audio/transcriptions (OpenAI-compatible).
+        let endpoint = OpenAICompatibleEndpoint.url(base: try settings.requireAPIBaseURL(), "audio", "transcriptions")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        try OpenAICompatibleAuth.apply(to: &request, settings: settings)
 
         let boundary = "Boundary-\(UUID().uuidString)"
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
@@ -125,12 +123,17 @@ final class OpenAITranscriptionClient {
         let audioSeconds = max(0, job.audioDuration ?? 0)
         let promptTokens = decoded.usage?.input_tokens
         let completionTokens = decoded.usage?.output_tokens
-        let estimate = OpenAIUsagePricing.estimateTranscriptionCostUSD(
-            model: model,
-            audioSeconds: audioSeconds,
-            promptTokens: promptTokens,
-            completionTokens: completionTokens
-        )
+        let estimate: (usd: Double, source: OpenAIUsagePricing.CostSource)
+        if settings.usesOpenAIUsageEstimates {
+            estimate = OpenAIUsagePricing.estimateTranscriptionCostUSD(
+                model: model,
+                audioSeconds: audioSeconds,
+                promptTokens: promptTokens,
+                completionTokens: completionTokens
+            )
+        } else {
+            estimate = (0, .duration)
+        }
 
         let usage = RecordedAPIUsage(
             kind: .transcription,

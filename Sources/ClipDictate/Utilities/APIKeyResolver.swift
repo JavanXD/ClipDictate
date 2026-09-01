@@ -5,8 +5,9 @@ enum APIKeyResolver {
     private static let lock = NSLock()
 
     static func resolve(reference: String) throws -> String {
-        // 1) Debug / CI convenience env (never commit secrets).
-        if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
+        // 1) Debug / CI convenience env — OpenAI slot only (never send this key to Groq/custom).
+        if reference == SpeechProvider.openai.apiKeyReference,
+           let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return envKey
         }
@@ -28,8 +29,9 @@ enum APIKeyResolver {
             return apiKey
         }
 
-        // 3) Local-dev files (personal machine / _not_share / seeded App Support file).
-        if let found = LocalDevAPIKeySource.firstAvailableKey() {
+        // 3) Local-dev files (personal machine / seeded App Support file) — OpenAI slot only.
+        if reference == SpeechProvider.openai.apiKeyReference,
+           let found = LocalDevAPIKeySource.firstAvailableKey() {
             lock.lock()
             cache[reference] = found.key
             lock.unlock()
@@ -40,14 +42,18 @@ enum APIKeyResolver {
     }
 
     static func hasStoredKey(reference: String) -> Bool {
-        if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
+        if reference == SpeechProvider.openai.apiKeyReference,
+           let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return true
         }
         if SecureSecretStore.containsSecret(account: reference) {
             return true
         }
-        return LocalDevAPIKeySource.firstAvailableKey() != nil
+        if reference == SpeechProvider.openai.apiKeyReference {
+            return LocalDevAPIKeySource.firstAvailableKey() != nil
+        }
+        return false
     }
 
     static func invalidate(reference: String) {

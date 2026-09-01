@@ -52,12 +52,32 @@ struct APIKeyHealth: Equatable {
     }
 
     var detail: String {
+        detail(for: .openai)
+    }
+
+    func detail(for provider: SpeechProvider) -> String {
         switch kind {
         case .idle:
+            if provider.id == .custom {
+                return "Enter the server address, then click Check."
+            }
             return "Save a key, then click Check key."
         case .checking:
-            return "Checking with OpenAI…"
+            switch provider.id {
+            case .custom:
+                return "Checking the server…"
+            case .groq:
+                return "Checking with Groq…"
+            case .openai:
+                return "Checking with OpenAI…"
+            }
         case .missing:
+            if provider.id == .custom {
+                return "A key is optional for most local servers. Click Check to test the address."
+            }
+            if provider.id == .groq {
+                return "Paste your Groq API key above, then click Save."
+            }
             return "Paste your OpenAI API key above, then click Save."
         case .invalidKey(let detail):
             return simplifyOpenAIDetail(detail) ?? "This key was rejected. Get a new one at platform.openai.com → API keys."
@@ -67,14 +87,23 @@ struct APIKeyHealth: Equatable {
         case .error(let detail):
             return simplifyOpenAIDetail(detail) ?? "Something went wrong. Try again in a moment."
         case .ready(let ready):
-            var lines: [String] = ["Your key works (ends in …\(ready.keySuffix))."]
+            var lines: [String] = []
+            if ready.keySuffix.isEmpty {
+                lines.append(provider.id == .custom ? "The server is reachable." : "The API is reachable.")
+            } else {
+                lines.append("Your key works (ends in …\(ready.keySuffix)).")
+            }
             if !ready.transcriptionModels.isEmpty {
                 lines.append("Dictation: \(ready.transcriptionModels.joined(separator: ", ")).")
             }
             if !ready.cleanupModels.isEmpty {
                 lines.append("Cleanup: \(ready.cleanupModels.joined(separator: ", ")).")
+            } else if provider.id == .custom {
+                lines.append("Cleanup needs POST /chat/completions (no chat models listed).")
             }
-            lines.append("To see remaining balance, open Billing in your browser.")
+            if provider.supportsBillingProbe && !ready.keySuffix.isEmpty {
+                lines.append("To see remaining balance, open Billing in your browser.")
+            }
             return lines.joined(separator: " ")
         }
     }

@@ -29,14 +29,28 @@ struct SettingsView: View {
         HotkeyShortcut.parse(from: appModel.settingsStore.settings.pushToTalkShortcut)
     }
 
+    private var currentProvider: SpeechProvider {
+        appModel.settingsStore.settings.speechProvider
+    }
+
+    private var canConfigureModels: Bool {
+        hasAPIKey || currentProvider.allowsMissingAPIKey
+    }
+
     private var hasAPIKey: Bool {
         hasStoredAPIKey || !apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private var isCustomEndpointUsable: Bool {
+        currentProvider.id != .custom || appModel.settingsStore.settings.customEndpointEvaluation.isUsable
     }
 
     private var isSetupComplete: Bool {
         micPermission == .granted
             && appModel.inputMonitoringState == .granted
-            && appModel.apiKeyHealth.isCompleteForSetupChecklist
+            && isCustomEndpointUsable
+            && (currentProvider.allowsMissingAPIKey
+                || appModel.apiKeyHealth.isCompleteForSetupChecklist)
     }
 
     var body: some View {
@@ -125,12 +139,19 @@ struct SettingsView: View {
 
                             StepRow(
                                 stepNumber: 3,
-                                title: "OpenAI API key",
+                                title: currentProvider.id == .custom ? "Speech server" : "\(currentProvider.displayName) API key",
                                 statusText: apiKeyStepStatusText,
                                 systemStatusImage: appModel.apiKeyHealth.systemImage,
-                                isComplete: appModel.apiKeyHealth.isCompleteForSetupChecklist
+                                isComplete: isCustomEndpointUsable
+                                    && (currentProvider.allowsMissingAPIKey
+                                        || appModel.apiKeyHealth.isCompleteForSetupChecklist)
                             ) {
-                                if !hasAPIKey {
+                                if currentProvider.id == .custom {
+                                    Text("Set the server address in Speech API below, then click Check. A key is optional for most local servers.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                } else if !hasAPIKey {
                                     Text("Paste your key in the section below, then click Save.")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
@@ -155,41 +176,69 @@ struct SettingsView: View {
 
                 SettingsCard(
                     systemImage: "key.fill",
-                    title: "API key",
-                    description: "Stays on this Mac. You need an OpenAI API key with credit. A ChatGPT plan does not pay for this."
+                    title: "Speech API",
+                    description: currentProvider.shortHelp
                 ) {
                     VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
-                        SecureField("Paste your OpenAI API key (starts with sk-)", text: $apiKeyDraft)
+                        SettingsFormRow("Provider") {
+                            Picker("", selection: speechProviderBinding) {
+                                ForEach(SpeechProvider.all) { provider in
+                                    Text(provider.displayName).tag(provider.id)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .disabled(appModel.isWorkflowBusy)
+                        }
+
+                        if currentProvider.id == .custom {
+                            customServerFields
+                        }
+
+                        SecureField("Paste API key (\(currentProvider.keyPlaceholder))", text: $apiKeyDraft)
 
                         HStack(spacing: 10) {
-                            Button("Save") { saveApiKey() }
-                                .buttonStyle(.borderedProminent)
+                            let checkTitle = currentProvider.allowsMissingAPIKey ? "Check" : "Check key"
+                            let checkDisabled = (!hasAPIKey && !currentProvider.allowsMissingAPIKey)
+                                || !isCustomEndpointUsable
+                                || appModel.apiKeyHealth.kind == .checking
+
+                            if currentProvider.id == .custom {
+                                Button(checkTitle) { checkSpeechAPI() }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(checkDisabled)
+                                Button("Save key") { saveApiKey() }
+                                    .buttonStyle(.bordered)
+                                    .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            } else {
+                                Button("Save") { saveApiKey() }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(apiKeyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                                Button(checkTitle) { checkSpeechAPI() }
+                                    .buttonStyle(.bordered)
+                                    .disabled(checkDisabled)
+                            }
                             if hasStoredAPIKey {
                                 Button("Remove") { removeSavedApiKey() }
                                     .buttonStyle(.bordered)
                             }
-                            Button("Check key") {
-                                Task { @MainActor in
-                                    apiKeyStatus = nil
-                                    _ = await appModel.verifyAPIKeyAndLoadModels()
-                                    syncApiKeyStatusFromHealth()
-                                }
-                            }
-                            .buttonStyle(.bordered)
-                            .disabled(!hasAPIKey || appModel.apiKeyHealth.kind == .checking)
                             Spacer(minLength: 0)
                         }
 
                         apiKeyHealthPanel
 
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Need a key?")
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
+                        if let helpURL = currentProvider.helpURL {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Need a key?")
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
 
-                            HStack(spacing: 12) {
-                                Link("Get an API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                                Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
+                                HStack(spacing: 12) {
+                                    Link("Get an API key", destination: helpURL)
+                                    if currentProvider.id == .openai {
+                                        Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
+                                    }
+                                }
                             }
                         }
                     }
@@ -211,7 +260,7 @@ struct SettingsView: View {
 
                         SettingsFootnote(
                             autoModeDraft
-                            ? "Extra options are hidden. Turn Auto mode off to change shortcut, language, models, cleanup, and more."
+                            ? "Extra options are hidden. Speech API stays here so you can change provider or key. Turn Auto mode off to change shortcut, language, models, cleanup, and more."
                             : "Extra options are shown below."
                         )
                     }
@@ -345,7 +394,7 @@ struct SettingsView: View {
                             }
                         }
 
-                        if hasAPIKey {
+                        if canConfigureModels {
                             SettingsCard(
                                 systemImage: "mic.badge.waveform",
                                 title: "Transcription model",
@@ -382,8 +431,13 @@ struct SettingsView: View {
                             ) {
                                 VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                     Toggle("Improve text before copy", isOn: cleanupEnabledBinding)
+                                        .disabled(cleanupToggleDisabled)
 
-                                    if appModel.settingsStore.settings.cleanupEnabled && hasAPIKey {
+                                    if cleanupToggleDisabled && appModel.modelAvailabilityState == .ready {
+                                        SettingsFootnote(cleanupUnavailableMessage)
+                                    }
+
+                                    if appModel.settingsStore.settings.cleanupEnabled && canConfigureModels {
                                         SettingsFormRow("Preset") {
                                             Picker("", selection: cleanupPresetBinding) {
                                                 Text("Minimal cleanup").tag(AppSettings.CleanupPreset.minimal)
@@ -410,7 +464,7 @@ struct SettingsView: View {
                                                     .pickerStyle(.menu)
                                                 }
                                             } else if appModel.modelAvailabilityState == .ready {
-                                                SettingsFootnote("No cleanup models available for this API key.")
+                                                SettingsFootnote(cleanupUnavailableMessage)
                                             } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
                                                 SettingsFootnote(message)
                                             }
@@ -612,6 +666,12 @@ struct SettingsView: View {
                     _ = await appModel.verifyAPIKeyAndLoadModels()
                     syncApiKeyStatusFromHealth()
                 }
+            } else if currentProvider.allowsMissingAPIKey,
+                      !appModel.settingsStore.settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Task { @MainActor in
+                    _ = await appModel.verifyAPIKeyAndLoadModels()
+                    syncApiKeyStatusFromHealth()
+                }
             } else {
                 syncApiKeyStatusFromHealth()
             }
@@ -661,6 +721,50 @@ struct SettingsView: View {
     }
 
     @ViewBuilder
+    private var customServerFields: some View {
+        let evaluation = appModel.settingsStore.settings.customEndpointEvaluation
+        let typed = appModel.settingsStore.settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        VStack(alignment: .leading, spacing: 8) {
+            SettingsFormRow("Server") {
+                TextField("127.0.0.1:8000", text: customAPIBaseURLBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { checkSpeechAPI() }
+            }
+
+            SettingsFootnote("Your server must accept OpenAI speech requests (POST /audio/transcriptions). Cleanup is optional when the same server supports POST /chat/completions.")
+
+            if typed.isEmpty {
+                SettingsFootnote("Empty uses \(SpeechProvider.custom.defaultBaseURL.absoluteString).")
+            } else if evaluation.isUsable,
+                      let normalized = evaluation.url?.absoluteString,
+                      typed != normalized {
+                SettingsFootnote("Will use \(normalized)")
+            }
+
+            if let errorMessage = evaluation.errorMessage {
+                Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else if let warningMessage = evaluation.warningMessage {
+                Label(warningMessage, systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func checkSpeechAPI() {
+        Task { @MainActor in
+            apiKeyStatus = nil
+            _ = await appModel.verifyAPIKeyAndLoadModels()
+            syncApiKeyStatusFromHealth()
+        }
+    }
+
+    @ViewBuilder
     private var apiKeyHealthPanel: some View {
         let health = appModel.apiKeyHealth
         VStack(alignment: .leading, spacing: 8) {
@@ -672,7 +776,7 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
 
-            Text(health.detail)
+            Text(health.detail(for: currentProvider))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -715,7 +819,12 @@ struct SettingsView: View {
     }
 
     private var apiKeyStepStatusText: String {
-        if !hasAPIKey { return "Missing" }
+        if currentProvider.id == .custom, !isCustomEndpointUsable {
+            return "Fix address"
+        }
+        if !hasAPIKey {
+            return currentProvider.allowsMissingAPIKey ? "Optional" : "Missing"
+        }
         switch appModel.apiKeyHealth.kind {
         case .ready:
             return "Ready"
@@ -949,6 +1058,48 @@ struct SettingsView: View {
         )
     }
 
+    private var speechProviderBinding: Binding<SpeechProviderID> {
+        Binding(
+            get: { appModel.settingsStore.settings.speechProviderID },
+            set: { applySpeechProvider($0) }
+        )
+    }
+
+    private var customAPIBaseURLBinding: Binding<String> {
+        Binding(
+            get: { appModel.settingsStore.settings.apiBaseURL },
+            set: { newValue in
+                appModel.settingsStore.update { $0.apiBaseURL = newValue }
+            }
+        )
+    }
+
+    private func applySpeechProvider(_ id: SpeechProviderID) {
+        guard id != appModel.settingsStore.settings.speechProviderID else { return }
+        let provider = SpeechProvider.named(id)
+        apiKeyDraft = ""
+        appModel.settingsStore.update { settings in
+            settings.speechProviderID = id
+            settings.apiKeyReference = provider.apiKeyReference
+            settings.transcriptionModel = provider.defaultTranscriptionModel
+            if provider.defaultCleanupModel.isEmpty {
+                settings.cleanupModel = SpeechProvider.customFallbackCleanupModel
+            } else {
+                settings.cleanupModel = provider.defaultCleanupModel
+            }
+        }
+        refreshStoredAPIKeyState()
+        let shouldCheck = hasAPIKey
+            || (provider.allowsMissingAPIKey
+                && !appModel.settingsStore.settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        if shouldCheck {
+            Task { @MainActor in
+                _ = await appModel.verifyAPIKeyAndLoadModels()
+                syncApiKeyStatusFromHealth()
+            }
+        }
+    }
+
     // Intentionally use local state for Auto mode toggle reliability.
 
     private var languageModeBinding: Binding<LanguageMode> {
@@ -967,6 +1118,17 @@ struct SettingsView: View {
                 appModel.settingsStore.update { $0.fixedLanguage = newValue }
             }
         )
+    }
+
+    private var cleanupToggleDisabled: Bool {
+        appModel.modelAvailabilityState == .ready && appModel.availableCleanupModels.isEmpty
+    }
+
+    private var cleanupUnavailableMessage: String {
+        if currentProvider.id == .custom {
+            return "No chat models found on this server. Cleanup needs POST /chat/completions."
+        }
+        return "No cleanup models available for this API key."
     }
 
     private var cleanupEnabledBinding: Binding<Bool> {
@@ -1054,9 +1216,9 @@ struct SettingsView: View {
         appModel.settingsStore.update { settings in
             settings.pushToTalkShortcut = HotkeyShortcut.Preset.globeFnHold.rawValue
             settings.languageMode = .auto
-            settings.transcriptionModel = "gpt-4o-mini-transcribe"
+            settings.transcriptionModel = settings.speechProvider.defaultTranscriptionModel
             settings.cleanupEnabled = false
-            settings.cleanupModel = "gpt-4o-mini"
+            settings.cleanupModel = settings.speechProvider.defaultCleanupModel
             settings.cleanupPreset = .minimal
             settings.correctionsEnabled = false
             settings.showHUD = true
@@ -1190,7 +1352,8 @@ struct SettingsView: View {
     }
 
     private func refreshStoredAPIKeyState() {
-        if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
+        if currentProvider.id == .openai,
+           let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             hasStoredAPIKey = true
             apiKeyStatus = "Using an API key from the environment".loc

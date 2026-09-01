@@ -18,7 +18,7 @@ description: >-
 | Finder icon | `Packaging/AppIcon.icns` + `CFBundleIconFile=AppIcon` |
 | Settings window | `AppDelegate.presentSettings()` (NSWindow + NSHostingController) |
 | Activation | Stay `.accessory` for the whole lifetime (`LSUIElement=true`) |
-| API key (local) | `Secrets/openai_api_key.txt` (gitignored) → `SecureSecretStore` on launch |
+| API key (local OpenAI) | `~/Projects/.secrets/clipdictate-openai.txt` → `SecureSecretStore` on launch (repo symlink OK) |
 
 Do **not** reintroduce competing `MenuBarExtra` + `NSStatusItem` without a clear reason (double icons / races). Prefer one owner.
 

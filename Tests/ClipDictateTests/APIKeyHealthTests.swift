@@ -26,6 +26,28 @@ final class APIKeyHealthTests: XCTestCase {
         XCTAssertEqual(health.detail, "You have no credits remaining.")
     }
 
+    func testReadyDetailOmitsBillingForCustom() {
+        let health = APIKeyHealth(
+            kind: .ready(
+                .init(
+                    keySuffix: "abcd",
+                    transcriptionModels: ["whisper-1"],
+                    cleanupModels: []
+                )
+            )
+        )
+        let detail = health.detail(for: .custom)
+        XCTAssertTrue(detail.contains("whisper-1"))
+        XCTAssertFalse(detail.localizedCaseInsensitiveContains("billing"))
+        XCTAssertFalse(detail.localizedCaseInsensitiveContains("local-model"))
+    }
+
+    func testIdleDetailForCustomAsksToCheckServer() {
+        let detail = APIKeyHealth.idle.detail(for: .custom)
+        XCTAssertTrue(detail.localizedCaseInsensitiveContains("check"))
+        XCTAssertFalse(detail.localizedCaseInsensitiveContains("openai"))
+    }
+
     func testKeySuffix() {
         XCTAssertEqual(OpenAIModelsClient.keySuffix("sk-abcRqsA"), "RqsA")
     }

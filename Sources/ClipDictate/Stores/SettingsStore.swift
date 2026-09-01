@@ -6,6 +6,8 @@ final class SettingsStore: ObservableObject {
     @Published private(set) var settings: AppSettings
 
     private let apiKeyReferenceKey = "apiKeyReference"
+    private let speechProviderIDKey = "speechProviderID"
+    private let apiBaseURLKey = "apiBaseURL"
     private let pushToTalkShortcutKey = "pushToTalkShortcut"
     private let transcriptionModelKey = "transcriptionModel"
     private let cleanupEnabledKey = "cleanupEnabled"
@@ -39,6 +41,8 @@ final class SettingsStore: ObservableObject {
 
     private func persist() {
         defaults.set(settings.apiKeyReference, forKey: apiKeyReferenceKey)
+        defaults.set(settings.speechProviderID.rawValue, forKey: speechProviderIDKey)
+        defaults.set(settings.apiBaseURL, forKey: apiBaseURLKey)
         defaults.set(settings.pushToTalkShortcut, forKey: pushToTalkShortcutKey)
         defaults.set(settings.transcriptionModel, forKey: transcriptionModelKey)
         defaults.set(settings.cleanupEnabled, forKey: cleanupEnabledKey)
@@ -67,6 +71,9 @@ final class SettingsStore: ObservableObject {
         let d = AppSettings.default
 
         let apiKeyReference = defaults.string(forKey: "apiKeyReference") ?? d.apiKeyReference
+        let speechProviderRaw = defaults.string(forKey: "speechProviderID") ?? d.speechProviderID.rawValue
+        let speechProviderID = SpeechProviderID(rawValue: speechProviderRaw) ?? d.speechProviderID
+        let apiBaseURL = defaults.string(forKey: "apiBaseURL") ?? d.apiBaseURL
         let pushToTalkShortcut = defaults.string(forKey: "pushToTalkShortcut") ?? d.pushToTalkShortcut
         let transcriptionModel = defaults.string(forKey: "transcriptionModel") ?? d.transcriptionModel
         let cleanupEnabled = defaults.object(forKey: "cleanupEnabled") as? Bool ?? d.cleanupEnabled
@@ -100,6 +107,8 @@ final class SettingsStore: ObservableObject {
 
         return .init(
             apiKeyReference: apiKeyReference,
+            speechProviderID: speechProviderID,
+            apiBaseURL: apiBaseURL,
             pushToTalkShortcut: pushToTalkShortcut,
             transcriptionModel: transcriptionModel,
             cleanupEnabled: cleanupEnabled,

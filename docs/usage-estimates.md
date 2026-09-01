@@ -1,6 +1,6 @@
 # Usage estimates
 
-ClipDictate keeps a **local** usage file (`~/Library/Application Support/ClipDictate/usage-ledger.json`) so Settings can show this-month and all-time estimates. Nothing here is sent to a ClipDictate server. **OpenAI’s billing dashboard is the source of truth** for actual charges.
+ClipDictate keeps a **local** usage file (`~/Library/Application Support/ClipDictate/usage-ledger.json`) so Settings can show this-month and all-time estimates. Nothing here is sent to a ClipDictate server. **USD estimates apply only to the OpenAI provider.** Groq / custom endpoints record call counts and duration with `$0` estimated cost. **OpenAI’s billing dashboard is the source of truth** for actual OpenAI charges.
 
 ## What is counted
 

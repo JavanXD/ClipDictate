@@ -1,6 +1,6 @@
 import Foundation
 
-/// Transcription backend used by the workflow (real OpenAI client or test doubles).
+/// Transcription backend used by the workflow (OpenAI-compatible HTTP adapter or test doubles).
 protocol TranscriptionClient {
     func transcribe(
         audioURL: URL,

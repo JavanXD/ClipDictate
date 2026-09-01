@@ -11,9 +11,9 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 3. Optional local API key:
 
 ```bash
-cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
-# paste a real `sk-...` key (file is gitignored)
+${EDITOR:-nano} ~/Projects/.secrets/clipdictate-openai.txt   # paste sk-...
 ./scripts/seed-local-api-key.sh
+# or: cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 ```
 
 4. Verify:
@@ -29,6 +29,8 @@ cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 ```
 
 Use an **Apple Development** signing identity when possible so Microphone and Input Monitoring survive rebuilds.
+
+For self-hosted speech backends (Custom server in Settings), see [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md).
 
 ## Pull requests
 

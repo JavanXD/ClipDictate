@@ -42,7 +42,7 @@
 Most dictation tools try to insert text into the focused app. ClipDictate keeps it simple:
 
 1. **Hold** a global shortcut to record  
-2. **Release** to transcribe (OpenAI)  
+2. **Release** to transcribe (OpenAI by default)  
 3. Optional **cleanup** for punctuation and readability  
 4. Text lands on the **clipboard** — you paste when you’re ready  
 
@@ -54,7 +54,8 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 - **Press-and-hold** global shortcut (configurable; default **Globe / Fn (hold)**). If the key does nothing, set Keyboard → “Press Globe key to” → **Do Nothing** and turn off system Dictation on the Globe key.
 - **2-minute recording cap** — soft HUD warning ~15s before the limit, then an intentional **3…2…1** countdown before auto-release → transcribe (audio is not dropped)  
 - **Tiny HUD** that never steals keyboard focus — on success, shows a short **quoted snippet** of what was copied
-- **OpenAI** transcription + optional cleanup presets / custom instructions  
+- **Speech APIs** — **OpenAI** by default. Settings can switch to **Groq** or a **custom server** (one address + optional key). The server must speak OpenAI `POST /audio/transcriptions`; optional cleanup uses the same URL with `POST /chat/completions`. Each provider stores its own key; your local OpenAI key is left alone.  
+- **Self-hosted / free** — run LocalAI, Speaches, whisper.cpp, or LiteLLM on your Mac or LAN; see [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md). Groq’s free cloud tier is also available as a preset when you prefer not to host.  
 - **Auto mode** — sensible defaults; turn off only when you want to tune models, language, or shortcuts  
 - **Local history** of recent jobs (copy / delete)  
 - **Usage estimates** — local OpenAI spend in Settings (this month / all-time), plus a savings comparison vs a typical dictation subscription (~$15/mo); reset clears local estimates only  
@@ -65,11 +66,11 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 
 - macOS 14+
 - Xcode / Swift 5.10+ toolchain
-- An [OpenAI API key](https://platform.openai.com/api-keys) with **API billing credit** for transcription
+- An API for transcription. **OpenAI** is the default ([API key](https://platform.openai.com/api-keys) with **API billing credit**). Groq and OpenAI-compatible local servers are optional in Settings.
 
 The interface is English. Partial German, French, and Spanish translations exist; missing phrases stay in English.
 
-> ChatGPT Plus / Pro is **not** the same as API billing. ClipDictate calls the OpenAI API directly.
+> ChatGPT Plus / Pro is **not** the same as API billing. The default provider calls the OpenAI API directly.
 
 ## Quick start
 
@@ -83,7 +84,7 @@ Then:
 
 1. Look near the clock for **mic + “Dictate”** (overflow / Control Center can hide extras)
 2. Grant **Microphone** and **Input Monitoring** for the installed app
-3. Open Settings and paste an OpenAI API key with billing credit
+3. Open Settings and paste an OpenAI API key with billing credit (or pick Groq / **Custom server**)
 4. Optional: enable **Launch at login** under Settings → Startup (packaged app only)
 
 **Globe / Fn default:** if hold does nothing, set System Settings → Keyboard → “Press Globe key to” → **Do Nothing**, and disable the system Dictation shortcut on the Globe key.
@@ -95,7 +96,8 @@ git clone https://github.com/JavanXD/ClipDictate.git
 cd ClipDictate
 
 cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
-# paste your sk-... key into that file (gitignored)
+# or edit ~/Projects/.secrets/clipdictate-openai.txt (canonical; see Secrets/README.md)
+# paste your sk-... key (gitignored)
 
 ./scripts/verify.sh
 ./scripts/install-local.sh
@@ -137,21 +139,21 @@ Ad-hoc signing (`-`) works, but macOS will re-ask for Microphone / Input Monitor
 ## How it works
 
 ```text
-Hold shortcut → record → release → OpenAI transcribe
+Hold shortcut → record → release → transcribe (OpenAI by default)
                  → optional cleanup → clipboard → Cmd+V
 ```
 
 1. Hold the global shortcut to record (max **2 minutes**; countdown before auto-release).  
-2. Release to stop; ClipDictate uploads audio for transcription.  
+2. Release to stop; ClipDictate uploads audio to the configured speech API.  
 3. Optional cleanup runs as a second text-only pass.  
 4. Final text is copied. Paste with `Cmd+V` wherever you need it.
 
 ## Privacy
 
 - Audio is sent only when you dictate.  
-- Transcription / cleanup use the configured OpenAI endpoint and models.  
+- Transcription / cleanup use the **provider you selected** (OpenAI by default, or Groq / a custom server). Custom uses one `http://` or `https://` address for transcribe; optional cleanup uses the same base URL when the server supports chat completions.  
 - Non-secret settings live in `UserDefaults`.  
-- API key: encrypted local store (plus optional gitignored `Secrets/openai_api_key.txt` for developers).  
+- API keys: encrypted local store, **one slot per provider**. OpenAI dev key: **`~/Projects/.secrets/clipdictate-openai.txt`** (optional repo symlink).  
 - Clipboard writes only after a successful final result.  
 - Transcript content is not logged by default.
 
@@ -165,6 +167,7 @@ Hold shortcut → record → release → OpenAI transcribe
 | `docs/images/` | README screenshots |
 | `docs/cleanup-prompt.md` | Cleanup system prompt reference |
 | `docs/usage-estimates.md` | How in-app usage estimates are calculated |
+| `docs/self-hosted-speech.md` | OSS / self-hosted OpenAI-compatible speech backends |
 | `AGENTS.md` | Agent / automation onboarding (verify, skills, release) |
 | `Secrets/*.example` | Templates for local secrets (real files are gitignored) |
 | `CHANGELOG.md` | Release notes source for GitHub Releases |

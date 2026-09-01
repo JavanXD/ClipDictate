@@ -24,6 +24,11 @@ struct AppSettings: Codable, Equatable {
     // Secret indirection (actual API key lives in SecureSecretStore / Application Support).
     var apiKeyReference: String
 
+    /// OpenAI (default), Groq, or a custom server URL.
+    var speechProviderID: SpeechProviderID
+    /// Used when `speechProviderID == .custom`. Empty → provider default (`http://127.0.0.1:8000/v1`).
+    var apiBaseURL: String
+
     // Shortcut is stored as a human-readable string.
     // Example: "globe+fn (hold)"
     var pushToTalkShortcut: String
@@ -74,6 +79,8 @@ extension AppSettings {
     static var `default`: AppSettings {
         .init(
             apiKeyReference: "openai_api_key",
+            speechProviderID: .openai,
+            apiBaseURL: "",
             pushToTalkShortcut: HotkeyShortcut.Preset.globeFnHold.rawValue,
             transcriptionModel: "gpt-4o-mini-transcribe",
             cleanupEnabled: false,

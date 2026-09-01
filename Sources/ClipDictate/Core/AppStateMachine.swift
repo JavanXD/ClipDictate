@@ -151,17 +151,11 @@ final class AppModel: ObservableObject {
         modelRefreshGeneration &+= 1
         let generation = modelRefreshGeneration
 
-        let candidatesTranscription = [
-            "gpt-4o-mini-transcribe",
-            "gpt-4o-transcribe",
-            "whisper-1"
-        ]
-        let candidatesCleanup = [
-            "gpt-4o-mini",
-            "gpt-4o"
-        ]
+        let settings = settingsStore.settings
+        let provider = settings.speechProvider
+        let apiKeyReference = settings.apiKeyReference
+        let hasKey = APIKeyResolver.hasStoredKey(reference: apiKeyReference)
 
-        let apiKeyReference = settingsStore.settings.apiKeyReference
         guard !apiKeyReference.isEmpty else {
             guard generation == modelRefreshGeneration else { return }
             availableTranscriptionModels = []
@@ -171,7 +165,7 @@ final class AppModel: ObservableObject {
             return
         }
 
-        guard APIKeyResolver.hasStoredKey(reference: apiKeyReference) else {
+        if !hasKey && !provider.allowsMissingAPIKey {
             guard generation == modelRefreshGeneration else { return }
             availableTranscriptionModels = []
             availableCleanupModels = []
@@ -183,60 +177,47 @@ final class AppModel: ObservableObject {
         modelAvailabilityState = .loading
         apiKeyHealth = .checking
 
-        do {
-            let apiKey = try APIKeyResolver.resolve(reference: apiKeyReference)
-            let health = await openAIModelsClient.checkAccountHealth(apiKey: apiKey)
-            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
+        let health = await openAIModelsClient.checkAccountHealth(settings: settings)
+        guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
 
-            apiKeyHealth = health
+        apiKeyHealth = health
 
-            switch health.kind {
-            case .ready(let ready):
-                availableTranscriptionModels = ready.transcriptionModels
-                availableCleanupModels = ready.cleanupModels
-                modelAvailabilityState = .ready
+        switch health.kind {
+        case .ready(let ready):
+            availableTranscriptionModels = ready.transcriptionModels
+            availableCleanupModels = ready.cleanupModels
+            modelAvailabilityState = .ready
 
-                if !availableTranscriptionModels.isEmpty,
-                   !availableTranscriptionModels.contains(settingsStore.settings.transcriptionModel),
-                   let first = availableTranscriptionModels.first {
-                    settingsStore.update { $0.transcriptionModel = first }
+            if settings.speechProviderID == .custom {
+                let typed = settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !typed.isEmpty,
+                   let normalized = settings.customEndpointEvaluation.url?.absoluteString,
+                   typed != normalized {
+                    settingsStore.update { $0.apiBaseURL = normalized }
                 }
-
-                if !availableCleanupModels.isEmpty,
-                   !availableCleanupModels.contains(settingsStore.settings.cleanupModel),
-                   let first = availableCleanupModels.first {
-                    settingsStore.update { $0.cleanupModel = first }
-                }
-
-            case .invalidKey(let detail), .noCredits(let detail), .error(let detail):
-                availableTranscriptionModels = candidatesTranscription
-                availableCleanupModels = candidatesCleanup
-                modelAvailabilityState = .error(detail)
-
-            case .idle, .checking, .missing:
-                availableTranscriptionModels = []
-                availableCleanupModels = []
-                modelAvailabilityState = .idle
             }
-        } catch let appError as AppError {
-            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
+
+            if !availableTranscriptionModels.isEmpty,
+               !availableTranscriptionModels.contains(settingsStore.settings.transcriptionModel),
+               let first = availableTranscriptionModels.first {
+                settingsStore.update { $0.transcriptionModel = first }
+            }
+
+            if !availableCleanupModels.isEmpty,
+               !availableCleanupModels.contains(settingsStore.settings.cleanupModel),
+               let first = availableCleanupModels.first {
+                settingsStore.update { $0.cleanupModel = first }
+            }
+
+        case .invalidKey(let detail), .noCredits(let detail), .error(let detail):
+            availableTranscriptionModels = provider.transcriptionModels
+            availableCleanupModels = provider.cleanupModels
+            modelAvailabilityState = .error(detail)
+
+        case .idle, .checking, .missing:
             availableTranscriptionModels = []
             availableCleanupModels = []
-            modelAvailabilityState = .error(appError.userFacingMessage)
-            switch appError {
-            case .invalidAPIKey:
-                apiKeyHealth = APIKeyHealth(kind: .invalidKey(detail: appError.userFacingMessage))
-            case .insufficientQuota(let detail):
-                apiKeyHealth = APIKeyHealth(kind: .noCredits(detail: detail ?? appError.userFacingMessage))
-            default:
-                apiKeyHealth = APIKeyHealth(kind: .error(detail: appError.userFacingMessage))
-            }
-        } catch {
-            guard generation == modelRefreshGeneration, !Task.isCancelled else { return }
-            availableTranscriptionModels = []
-            availableCleanupModels = []
-            modelAvailabilityState = .error("Could not load available models.")
-            apiKeyHealth = APIKeyHealth(kind: .error(detail: "Could not verify OpenAI account."))
+            modelAvailabilityState = .idle
         }
     }
 
@@ -369,7 +350,8 @@ final class AppModel: ObservableObject {
         }
 
         // Preflight: don't start mic if no API key is configured.
-        let apiKeyReference = settingsStore.settings.apiKeyReference.trimmingCharacters(in: .whitespacesAndNewlines)
+        let settings = settingsStore.settings
+        let apiKeyReference = settings.apiKeyReference.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !apiKeyReference.isEmpty else {
             let appError = AppError.invalidAPIKey
             state = .error(appError)
@@ -377,6 +359,17 @@ final class AppModel: ObservableObject {
             hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
             maybePromptOpenSettings(for: appError)
+            return
+        }
+
+        if settings.speechProviderID == .custom,
+           let message = settings.customEndpointEvaluation.errorMessage {
+            let appError = AppError.transcriptionFailed(message: message)
+            state = .error(appError)
+            AppLogger.error("state=error source=recording_preflight code=\(appError.code)")
+            hudService.showError("Fix server address")
+            scheduleResetToIdle(after: 3.0)
+            NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)
             return
         }
 

@@ -1,7 +1,6 @@
 import Foundation
 
 final class TranscriptCleanupService {
-    private let apiBaseURL = URL(string: "https://api.openai.com/v1")!
     private let session: URLSession
 
     init(session: URLSession? = nil) {
@@ -21,17 +20,15 @@ final class TranscriptCleanupService {
     }
 
     func cleanup(job: TranscriptJob, settings: AppSettings) async throws -> CleanupOutcome {
-        let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
-
         guard let raw = job.rawTranscript, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             AppLogger.error("cleanup_input_error code=missing_raw_transcript")
             throw AppError.transcriptionFailed(message: "Missing raw transcript for cleanup")
         }
 
-        let endpoint = apiBaseURL.appendingPathComponent("chat/completions")
+        let endpoint = OpenAICompatibleEndpoint.url(base: try settings.requireAPIBaseURL(), "chat", "completions")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        try OpenAICompatibleAuth.apply(to: &request, settings: settings)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         let languageHint: String = {
@@ -198,23 +195,35 @@ final class TranscriptCleanupService {
         updated.status = .postProcessing
         updated.errorMessage = nil
 
-        let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
-            model: settings.cleanupModel,
-            promptTokens: decoded.usage?.prompt_tokens,
-            completionTokens: decoded.usage?.completion_tokens,
-            totalTokens: decoded.usage?.total_tokens,
-            rawCharacterCount: raw.count
-        )
-
-        let usage = RecordedAPIUsage(
-            kind: .cleanup,
-            model: settings.cleanupModel,
-            audioSeconds: nil,
-            promptTokens: estimate.promptTokens,
-            completionTokens: estimate.completionTokens,
-            estimatedCostUSD: estimate.usd,
-            costSource: estimate.source
-        )
+        let usage: RecordedAPIUsage
+        if settings.usesOpenAIUsageEstimates {
+            let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
+                model: settings.cleanupModel,
+                promptTokens: decoded.usage?.prompt_tokens,
+                completionTokens: decoded.usage?.completion_tokens,
+                totalTokens: decoded.usage?.total_tokens,
+                rawCharacterCount: raw.count
+            )
+            usage = RecordedAPIUsage(
+                kind: .cleanup,
+                model: settings.cleanupModel,
+                audioSeconds: nil,
+                promptTokens: estimate.promptTokens,
+                completionTokens: estimate.completionTokens,
+                estimatedCostUSD: estimate.usd,
+                costSource: estimate.source
+            )
+        } else {
+            usage = RecordedAPIUsage(
+                kind: .cleanup,
+                model: settings.cleanupModel,
+                audioSeconds: nil,
+                promptTokens: decoded.usage?.prompt_tokens,
+                completionTokens: decoded.usage?.completion_tokens,
+                estimatedCostUSD: 0,
+                costSource: .duration
+            )
+        }
 
         return CleanupOutcome(job: updated, usage: usage)
     }

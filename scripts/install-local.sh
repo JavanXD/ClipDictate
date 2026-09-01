@@ -178,7 +178,7 @@ fi
 VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$DEST/Contents/Info.plist")"
 BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$DEST/Contents/Info.plist")"
 
-# Personal local-dev: seed OpenAI key from ~/Projects/_not_share if present (secrets stay off-repo).
+# Personal local-dev: seed OpenAI key from ~/Projects/.secrets when present.
 if [[ "${CLIPDICTATE_SEED_API_KEY:-1}" == "1" ]]; then
   if [[ -x "$ROOT/scripts/seed-local-api-key.sh" ]] || [[ -f "$ROOT/scripts/seed-local-api-key.sh" ]]; then
     echo "==> Seeding local-dev OpenAI API key (if available)..."

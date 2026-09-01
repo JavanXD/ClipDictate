@@ -93,11 +93,19 @@ struct MenuBarRootView: View {
         if appModel.inputMonitoringState != .granted {
             gaps.append("Input Monitoring")
         }
+        let settings = appModel.settingsStore.settings
+        if settings.speechProviderID == .custom,
+           !settings.customEndpointEvaluation.isUsable {
+            gaps.append("Server address")
+        }
         switch appModel.apiKeyHealth.kind {
         case .missing, .invalidKey, .noCredits:
-            gaps.append("API key")
+            if !settings.speechProvider.allowsMissingAPIKey {
+                gaps.append("API key")
+            }
         case .idle, .checking, .error:
-            if !APIKeyResolver.hasStoredKey(reference: appModel.settingsStore.settings.apiKeyReference) {
+            if !settings.speechProvider.allowsMissingAPIKey,
+               !APIKeyResolver.hasStoredKey(reference: settings.apiKeyReference) {
                 gaps.append("API key")
             }
         case .ready:

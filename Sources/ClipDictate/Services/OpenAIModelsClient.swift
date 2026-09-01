@@ -1,19 +1,8 @@
 import Foundation
 
-/// Lists available models for the currently configured API key and checks billing health.
+/// Lists available models for the currently configured API and checks billing health.
 final class OpenAIModelsClient {
-    private let apiBaseURL = URL(string: "https://api.openai.com/v1")!
     private let session: URLSession
-
-    private static let transcriptionCandidates = [
-        "gpt-4o-mini-transcribe",
-        "gpt-4o-transcribe",
-        "whisper-1"
-    ]
-    private static let cleanupCandidates = [
-        "gpt-4o-mini",
-        "gpt-4o"
-    ]
 
     init(session: URLSession? = nil) {
         if let session {
@@ -26,11 +15,11 @@ final class OpenAIModelsClient {
         }
     }
 
-    func listModels(apiKey: String) async throws -> [String] {
-        let endpoint = apiBaseURL.appendingPathComponent("models")
+    func listModels(settings: AppSettings) async throws -> [String] {
+        let endpoint = OpenAICompatibleEndpoint.url(base: try settings.requireAPIBaseURL(), "models")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        try OpenAICompatibleAuth.apply(to: &request, settings: settings)
 
         let (data, response): (Data, URLResponse)
         do {
@@ -75,31 +64,68 @@ final class OpenAIModelsClient {
         return decoded.data.map { $0.id }
     }
 
-    /// Auth + billing-aware health check for Settings.
+    /// Auth + (optional) billing-aware health check for Settings.
     ///
-    /// `/v1/models` alone can succeed with $0 credit; a tiny chat completion surfaces
-    /// `credit_balance_exhausted` / `insufficient_quota`.
-    func checkAccountHealth(apiKey: String) async -> APIKeyHealth {
-        let suffix = Self.keySuffix(apiKey)
-
-        let modelIDs: [String]
-        do {
-            modelIDs = try await listModels(apiKey: apiKey)
-        } catch let appError as AppError {
-            return mapHealth(from: appError, preferInvalidKey: true)
-        } catch {
-            return APIKeyHealth(kind: .error(detail: "Could not reach OpenAI to list models."))
+    /// `/v1/models` alone can succeed with $0 credit on OpenAI; a tiny chat completion
+    /// surfaces `credit_balance_exhausted` / `insufficient_quota`. Local servers skip that probe.
+    func checkAccountHealth(settings: AppSettings) async -> APIKeyHealth {
+        let provider = settings.speechProvider
+        let evaluation = settings.customEndpointEvaluation
+        if let errorMessage = evaluation.errorMessage {
+            return APIKeyHealth(kind: .error(detail: errorMessage))
         }
 
-        let transcription = Self.transcriptionCandidates.filter { modelIDs.contains($0) }
-        let cleanup = Self.cleanupCandidates.filter { modelIDs.contains($0) }
+        let apiKey = try? APIKeyResolver.resolve(reference: settings.apiKeyReference)
+        let suffix = apiKey.map { Self.keySuffix($0) } ?? ""
 
+        let modelIDs: [String]
+        let modelsListingSucceeded: Bool
         do {
-            try await probePaidUsage(apiKey: apiKey, preferredModel: cleanup.first ?? "gpt-4o-mini")
+            modelIDs = try await listModels(settings: settings)
+            modelsListingSucceeded = true
         } catch let appError as AppError {
-            return mapHealth(from: appError, preferInvalidKey: false, keySuffix: suffix)
+            if provider.allowsMissingAPIKey, case .networkFailure = appError {
+                return APIKeyHealth(kind: .error(detail: appError.userFacingMessage))
+            }
+            // Many local servers have no `/models` route. Keep dictation + optional cleanup defaults.
+            if provider.allowsMissingAPIKey {
+                return APIKeyHealth(
+                    kind: .ready(
+                        .init(
+                            keySuffix: suffix,
+                            transcriptionModels: provider.transcriptionModels,
+                            cleanupModels: Self.fallbackCleanupModels(for: provider)
+                        )
+                    )
+                )
+            }
+            return mapHealth(from: appError, preferInvalidKey: true)
         } catch {
-            return APIKeyHealth(kind: .error(detail: "OpenAI usage probe failed."))
+            return APIKeyHealth(kind: .error(detail: "Could not reach the API to list models."))
+        }
+
+        let transcription = Self.matchModels(
+            listed: modelIDs,
+            preferred: provider.transcriptionModels,
+            keywords: ["transcribe", "whisper"]
+        )
+        let cleanup = Self.resolveCleanupModels(
+            listed: modelIDs,
+            provider: provider,
+            modelsListingSucceeded: modelsListingSucceeded
+        )
+
+        if provider.supportsBillingProbe {
+            do {
+                try await probePaidUsage(
+                    settings: settings,
+                    preferredModel: cleanup.first ?? provider.defaultCleanupModel
+                )
+            } catch let appError as AppError {
+                return mapHealth(from: appError, preferInvalidKey: false, keySuffix: suffix.isEmpty ? nil : suffix)
+            } catch {
+                return APIKeyHealth(kind: .error(detail: "API usage probe failed."))
+            }
         }
 
         return APIKeyHealth(
@@ -113,11 +139,11 @@ final class OpenAIModelsClient {
         )
     }
 
-    private func probePaidUsage(apiKey: String, preferredModel: String) async throws {
-        let endpoint = apiBaseURL.appendingPathComponent("chat/completions")
+    private func probePaidUsage(settings: AppSettings, preferredModel: String) async throws {
+        let endpoint = OpenAICompatibleEndpoint.url(base: try settings.requireAPIBaseURL(), "chat", "completions")
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        try OpenAICompatibleAuth.apply(to: &request, settings: settings)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         struct Message: Encodable {
@@ -160,6 +186,58 @@ final class OpenAIModelsClient {
                 fallback: .transcriptionFailed(message: "Usage probe failed (HTTP \(http.statusCode))")
             )
         }
+    }
+
+    static let cleanupModelKeywords = ["gpt", "llama", "qwen", "mistral", "gemma", "claude", "deepseek"]
+
+    /// Prefer catalog IDs that the server actually lists; otherwise keyword matches; otherwise catalog defaults.
+    static func matchModels(
+        listed: [String],
+        preferred: [String],
+        keywords: [String],
+        fallbackToPreferred: Bool = true
+    ) -> [String] {
+        let listedSet = Set(listed)
+        let known = preferred.filter { listedSet.contains($0) }
+        if !known.isEmpty { return known }
+
+        let guessed = listed.filter { id in
+            let lower = id.lowercased()
+            return keywords.contains { lower.contains($0) }
+        }
+        if !guessed.isEmpty {
+            return Array(guessed.prefix(12))
+        }
+        return fallbackToPreferred ? preferred : []
+    }
+
+    /// Resolves chat models for cleanup. Custom servers use `/models` when available; otherwise a single fallback id.
+    static func resolveCleanupModels(
+        listed modelIDs: [String],
+        provider: SpeechProvider,
+        modelsListingSucceeded: Bool
+    ) -> [String] {
+        if provider.id == .custom {
+            if !modelsListingSucceeded {
+                return fallbackCleanupModels(for: provider)
+            }
+            return matchModels(
+                listed: modelIDs,
+                preferred: SpeechProvider.knownChatModelCatalog,
+                keywords: cleanupModelKeywords,
+                fallbackToPreferred: false
+            )
+        }
+        return matchModels(
+            listed: modelIDs,
+            preferred: provider.cleanupModels,
+            keywords: cleanupModelKeywords
+        )
+    }
+
+    static func fallbackCleanupModels(for provider: SpeechProvider) -> [String] {
+        guard provider.id == .custom else { return provider.cleanupModels }
+        return [SpeechProvider.customFallbackCleanupModel]
     }
 
     private func mapHealth(

@@ -1,33 +1,44 @@
 #!/usr/bin/env bash
-# Ensure Secrets/openai_api_key.txt exists (gitignored) and sync it for the installed app.
+# Sync a local OpenAI key into Application Support for the installed .app.
 #
-# Sources (first valid wins):
-#   Secrets/openai_api_key.txt
+# Read order (first valid wins):
+#   ~/Projects/.secrets/clipdictate-openai.txt   (canonical)
+#   Secrets/openai_api_key.txt                   (symlink OK)
 #   $CLIPDICTATE_API_KEY_FILE
-#   $CLIPDICTATE_OPENAI_API_KEY (env value written into the secret files)
+#   $CLIPDICTATE_OPENAI_API_KEY
 #
-# Always copies the chosen key → Application Support for the .app.
+# Writes the chosen key → canonical file + Application Support seed.
+# Ensures Secrets/openai_api_key.txt symlinks to canonical when missing.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DEFAULT_SECRETS_KEY="${HOME}/Projects/.secrets/clipdictate-openai.txt"
+CANONICAL_KEY="${HOME}/Projects/.secrets/clipdictate-openai.txt"
 REPO_SECRET="$ROOT/Secrets/openai_api_key.txt"
 SUPPORT="${HOME}/Library/Application Support/ClipDictate"
 APP_SUPPORT_SEED="${SUPPORT}/local-dev-openai-api-key"
 
-# Prefer canonical store when repo secret is absent (symlink or missing file).
-if [[ ! -f "${REPO_SECRET}" && -f "${DEFAULT_SECRETS_KEY}" ]]; then
-  REPO_SECRET="${DEFAULT_SECRETS_KEY}"
-fi
-
-mkdir -p "$ROOT/Secrets" "$SUPPORT"
+mkdir -p "$ROOT/Secrets" "$(dirname "$CANONICAL_KEY")" "$SUPPORT"
 chmod 700 "$SUPPORT" 2>/dev/null || true
 
-export ROOT REPO_SECRET APP_SUPPORT_SEED
+# One-time migration: real in-repo file → canonical + symlink.
+if [[ -f "$REPO_SECRET" && ! -L "$REPO_SECRET" ]]; then
+  if [[ ! -f "$CANONICAL_KEY" ]]; then
+    cp "$REPO_SECRET" "$CANONICAL_KEY"
+    chmod 600 "$CANONICAL_KEY"
+  fi
+  mv "$REPO_SECRET" "${REPO_SECRET}.pre-secrets-migration.bak"
+fi
+
+if [[ ! -e "$REPO_SECRET" && -f "$CANONICAL_KEY" ]]; then
+  ln -sf "$CANONICAL_KEY" "$REPO_SECRET"
+fi
+
+export CANONICAL_KEY REPO_SECRET APP_SUPPORT_SEED
 
 python3 <<'PY'
-import os, pathlib, re, urllib.request, urllib.error
+import os, pathlib, re, urllib.request
 
+canonical = pathlib.Path(os.environ["CANONICAL_KEY"])
 repo_secret = pathlib.Path(os.environ["REPO_SECRET"])
 app_seed = pathlib.Path(os.environ["APP_SUPPORT_SEED"])
 
@@ -48,6 +59,8 @@ def validate(key: str) -> bool:
         return False
 
 candidates = []
+if canonical.is_file():
+    candidates.append(("file", canonical, None))
 if repo_secret.is_file():
     candidates.append(("file", repo_secret, None))
 env_file = os.environ.get("CLIPDICTATE_API_KEY_FILE", "").strip()
@@ -83,16 +96,17 @@ for kind, path, inline in candidates:
 
 if not chosen:
     raise SystemExit(
-        "error: no valid OpenAI API key. Put one in Secrets/openai_api_key.txt "
+        "error: no valid OpenAI API key. Put one in "
+        "~/Projects/.secrets/clipdictate-openai.txt "
         "(see Secrets/openai_api_key.txt.example)"
     )
 
 label, key = chosen
 
-repo_secret.parent.mkdir(parents=True, exist_ok=True)
-repo_secret.write_text(key + "\n", encoding="utf-8")
-os.chmod(repo_secret, 0o600)
-print(f"repo_secret: {repo_secret}")
+canonical.parent.mkdir(parents=True, exist_ok=True)
+canonical.write_text(key + "\n", encoding="utf-8")
+os.chmod(canonical, 0o600)
+print(f"canonical: {canonical}")
 
 app_seed.parent.mkdir(parents=True, exist_ok=True)
 app_seed.write_text(key + "\n", encoding="utf-8")
@@ -100,5 +114,5 @@ os.chmod(app_seed, 0o600)
 print(f"app_support: {app_seed}")
 PY
 
-echo "==> Local-dev API key is in Secrets/openai_api_key.txt (gitignored)."
+echo "==> OpenAI key canonical store: ~/Projects/.secrets/clipdictate-openai.txt"
 echo "    Launch/install ClipDictate to load it into SecureSecretStore."

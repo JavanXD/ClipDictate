@@ -44,7 +44,7 @@ Do **not** mark TODO §3 smoke done from unit tests or `swift build` alone — i
 - HUD must not steal keyboard focus.
 - Failures return state machine to idle; no stuck recording/transcribing.
 - Do not log transcript content by default.
-- API key: gitignored `Secrets/openai_api_key.txt` → encrypted Application Support store (not Keychain for ad-hoc builds).
+- API key: `~/Projects/.secrets/clipdictate-openai.txt` (optional repo symlink) → encrypted Application Support store (not Keychain for ad-hoc builds).
 - Mark TODO items done only with evidence (script output, path, or documented manual smoke).
 
 ## Release
@@ -56,4 +56,4 @@ Do **not** mark TODO §3 smoke done from unit tests or `swift build` alone — i
 
 ## Secrets
 
-Never commit keys. Developer keys live in gitignored `Secrets/` or `~/Projects/.secrets/` (outside repo).
+Never commit keys. Developer OpenAI key: **`~/Projects/.secrets/clipdictate-openai.txt`** (optional `Secrets/openai_api_key.txt` symlink).

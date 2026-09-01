@@ -11,11 +11,13 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** Copied HUD clipboard toast + recording timer. Settings **Dictate** how-to. Menu bar popover gimmicks; popover stays on-screen at the right edge *(manual: user confirmed 2026-09-01)*. Globe / Fn hold; 2 min max. Typical install: `~/Applications/ClipDictate.app`.
+- **Current (0.1.11 + unreleased):** Copied HUD + menu bar polish. Speech API: OpenAI default, Groq preset, **Custom server** (one URL + optional key + Check; transcribe + optional cleanup on same server). Typical install: `~/Applications/ClipDictate.app`.
 - **Next:** Optional: Usage panel; 2-min countdown; **reboot** after Launch at login.
+- **Docs:** Self-hosted OSS backends → [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md) *(shipped 2026-09-01)*.
+- [ ] Optional manual smoke: one self-hosted stack (e.g. Speaches or LocalAI) with Custom server — Settings → Auto off → Speech API → Check → dictation *(doc only; not verified in this session)*.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (97 tests) *(verified: 2026-09-01, popover stays on-screen at the right edge)*
-  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch — app left running)*
+  - Verify PASS (118 tests) *(verified: 2026-09-01, custom cleanup on same server)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, custom cleanup UX — app left running)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
   - Installed `~/Applications/ClipDictate.app` (menu bar popover + Copied HUD + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
@@ -76,6 +78,7 @@ open ~/Applications/ClipDictate.app --args --show-settings
 
 Possible App Store / sandbox / StoreKit notes (maintainer only) → [`TODO_APPSTORE.md`](TODO_APPSTORE.md)  
 Usage estimate rates → [`docs/usage-estimates.md`](docs/usage-estimates.md)  
+Self-hosted speech backends → [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md)  
 Cleanup prompt (reference) → [`docs/cleanup-prompt.md`](docs/cleanup-prompt.md)
 
 ### GitHub Releases (download path)

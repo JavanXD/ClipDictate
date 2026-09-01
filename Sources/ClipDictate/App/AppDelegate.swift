@@ -40,10 +40,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Do not call setActivationPolicy(.regular) later — it can hide status items.
         forceAccessoryPolicy()
 
-        // Personal local-dev: seed OpenAI key from ~/Projects/_not_share (or App Support
-        // local-dev file) so Settings does not keep asking after reinstalls.
+        // Personal local-dev: seed OpenAI from ~/Projects/.secrets/clipdictate-openai.txt
+        // (or repo symlink / App Support) so switching providers keeps the daily-driver key.
         _ = LocalDevAPIKeySource.seedIntoSecureStoreIfNeeded(
-            reference: appModel.settingsStore.settings.apiKeyReference
+            reference: SpeechProvider.openai.apiKeyReference
         )
 
         installMenuBarStatusItem()

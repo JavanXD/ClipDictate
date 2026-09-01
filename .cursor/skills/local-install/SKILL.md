@@ -27,7 +27,7 @@ Follow and update **`TODO.md`**. Ignore App Store unless asked.
 ## Preferred workflow
 
 1. Read `TODO.md` Current / Next.
-2. Ensure `Secrets/openai_api_key.txt` exists (gitignored) or run `./scripts/seed-local-api-key.sh`.
+2. Ensure `~/Projects/.secrets/clipdictate-openai.txt` exists (or repo symlink / `./scripts/seed-local-api-key.sh`).
 3. After code changes: `./scripts/verify.sh` (add `VERIFY_RUNTIME=1` for menu-bar probe).
 4. `./scripts/install-local.sh` → `~/Applications/ClipDictate.app`.
 5. Permissions: Microphone + Input Monitoring for **that** `.app` path.

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Optional post-transcription cleanup backend (real OpenAI client or test doubles).
+/// Optional post-transcription cleanup backend (OpenAI-compatible chat adapter or test doubles).
 protocol CleanupClient {
     func cleanup(
         job: TranscriptJob,

@@ -1,19 +1,28 @@
 import Foundation
 
-/// Personal local-dev API key sources (file lives in-repo but is gitignored).
+/// Personal local-dev OpenAI key file (outside git).
 ///
-/// Preferred file: `Secrets/openai_api_key.txt` (see `Secrets/README.md`).
+/// Canonical store: `~/Projects/.secrets/clipdictate-openai.txt` (mode `600`).
+/// Optional repo symlink: `Secrets/openai_api_key.txt` → canonical (see `Secrets/README.md`).
 ///
-/// Resolution order for keys (see `APIKeyResolver`):
-/// 1. `CLIPDICTATE_OPENAI_API_KEY` env
+/// Resolution order (see also `APIKeyResolver`):
+/// 1. `CLIPDICTATE_OPENAI_API_KEY` env (OpenAI slot only)
 /// 2. SecureSecretStore (encrypted Application Support)
 /// 3. Local-dev files below
 ///
 /// On launch, `seedIntoSecureStoreIfNeeded` copies the first readable local-dev key
 /// into SecureSecretStore so Settings shows “saved” and reinstalls keep working.
 enum LocalDevAPIKeySource {
-    /// In-repo secret path relative to the ClipDictate package root.
+    static let canonicalSecretsFileName = "clipdictate-openai.txt"
     static let repoRelativeSecretPath = "Secrets/openai_api_key.txt"
+
+    /// `~/Projects/.secrets/clipdictate-openai.txt`
+    static var canonicalSecretsFileURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Projects", isDirectory: true)
+            .appendingPathComponent(".secrets", isDirectory: true)
+            .appendingPathComponent(canonicalSecretsFileName, isDirectory: false)
+    }
 
     static var candidateFileURLs: [URL] {
         var urls: [URL] = []
@@ -31,6 +40,8 @@ enum LocalDevAPIKeySource {
            !envPath.isEmpty {
             append(URL(fileURLWithPath: envPath, isDirectory: false))
         }
+
+        append(canonicalSecretsFileURL)
 
         for root in repoRootCandidates() {
             append(root.appendingPathComponent(repoRelativeSecretPath, isDirectory: false))
