@@ -117,8 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         recordingCancellable = model.$state
             .receive(on: DispatchQueue.main)
             .sink { [weak self] state in
-                let recording = if case .recording = state { true } else { false }
-                self?.statusItemController?.updateRecording(recording)
+                self?.statusItemController?.updateWorkflowState(state)
             }
     }
 

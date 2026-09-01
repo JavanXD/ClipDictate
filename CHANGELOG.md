@@ -4,8 +4,9 @@ All notable changes to ClipDictate are documented here.
 
 ## [Unreleased]
 
-- Copied HUD is a clipboard toast: green **Copied to clipboard**, the result as a quoted snippet in body color, and **Paste with ⌘V**. Recording HUD shows a live elapsed timer (`0:12`). Menu bar Copied state matches (green clipboard treatment). Settings → Preview HUD shows the success toast.
+- Copied HUD is a clipboard toast: green **Copied to clipboard**, the result as a quoted snippet in body color, and **Paste with ⌘V**. Recording HUD shows a live elapsed timer (`0:12`). Settings → Preview HUD shows the success toast.
 - Settings **Dictate** card (always visible): current shortcut as a keycap, hold→copy→⌘V, Globe/Fn Keyboard Settings link, and Preview HUD. HUD/sound toggles stay available in Auto mode.
+- Menu bar popover: shortcut keycap, this-month usage, setup-gap banner, live recording timer / copied snippet + ⌘V, last-copy card with paste hint. Status item tints Rec / Copied / Error and shows a shortcut tooltip. Right-click adds History and Preview HUD. Popover stays on-screen when the extra is flush with the right edge of the display.
 
 ## [0.1.11] — 2026-09-01
 

@@ -40,6 +40,7 @@ final class AppModel: ObservableObject {
     private var recordingAutoStopTask: Task<Void, Never>?
     private var recordingElapsedTask: Task<Void, Never>?
     private var recordingStartedAt: Date?
+    @Published private(set) var recordingElapsedSeconds: TimeInterval = 0
     private var workflowTask: Task<Void, Never>?
     private var modelRefreshTask: Task<Void, Never>?
     private var modelRefreshGeneration: UInt64 = 0
@@ -557,6 +558,7 @@ final class AppModel: ObservableObject {
     private func startRecordingElapsedTicker(sessionID: UInt64) {
         recordingElapsedTask?.cancel()
         recordingStartedAt = Date()
+        recordingElapsedSeconds = 0
         hudService.updateRecordingElapsed(0)
         recordingElapsedTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -574,13 +576,16 @@ final class AppModel: ObservableObject {
     private func tickRecordingElapsedIfCurrent(sessionID: UInt64) {
         guard sessionID == captureSessionID else { return }
         guard case .recording = state, let start = recordingStartedAt else { return }
-        hudService.updateRecordingElapsed(Date().timeIntervalSince(start))
+        let elapsed = Date().timeIntervalSince(start)
+        recordingElapsedSeconds = elapsed
+        hudService.updateRecordingElapsed(elapsed)
     }
 
     private func cancelRecordingElapsedTicker() {
         recordingElapsedTask?.cancel()
         recordingElapsedTask = nil
         recordingStartedAt = nil
+        recordingElapsedSeconds = 0
     }
 
     private func stopCaptureAndTranscribe(sessionID: UInt64) async {

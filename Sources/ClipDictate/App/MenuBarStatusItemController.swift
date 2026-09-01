@@ -14,7 +14,7 @@ import SwiftUI
 ///
 /// This controller: stable autosave name, force-visible every launch, text+icon, no policy flips.
 @MainActor
-final class MenuBarStatusItemController: NSObject {
+final class MenuBarStatusItemController: NSObject, NSPopoverDelegate {
     private static let autosaveName = "ClipDictate"
     private static let visibleDefaultsKey = "NSStatusItem Visible ClipDictate"
     private static let positionDefaultsKey = "NSStatusItem Preferred Position ClipDictate"
@@ -48,20 +48,16 @@ final class MenuBarStatusItemController: NSObject {
         statusItem?.isVisible = true
         // Keep a concrete length so a crowded / notch menu bar does not collapse us to zero.
         statusItem?.length = 88
-        applyAppearance(isRecording: isRecording)
+        applyAppearance(state: appModel?.state ?? .idle)
         logStatus()
     }
 
     func updateRecording(_ isRecording: Bool) {
-        applyAppearance(isRecording: isRecording)
+        applyAppearance(state: isRecording ? .recording : (appModel?.state ?? .idle))
     }
 
-    private var isRecording: Bool {
-        guard let appModel else { return false }
-        if case .recording = appModel.state {
-            return true
-        }
-        return false
+    func updateWorkflowState(_ state: AppWorkflowState) {
+        applyAppearance(state: state)
     }
 
     private func clearStaleVisibilityPrefs() {
@@ -148,7 +144,7 @@ final class MenuBarStatusItemController: NSObject {
             button.target = self
             button.action = #selector(clicked(_:))
             button.sendAction(on: [.leftMouseUp, .rightMouseUp])
-            button.toolTip = "ClipDictate — click for controls"
+            button.toolTip = Self.toolTip(for: appModel)
             button.font = .menuBarFont(ofSize: 12)
             button.setButtonType(.momentaryChange)
         } else {
@@ -158,7 +154,7 @@ final class MenuBarStatusItemController: NSObject {
         statusItem = item
         ensurePopover()
         refreshPopover()
-        applyAppearance(isRecording: false)
+        applyAppearance(state: .idle)
         writeDiagnostic(
             "recreate done visible=\(item.isVisible) length=\(item.length) autosave=\(item.autosaveName ?? "nil") button=\(item.button != nil)"
         )
@@ -168,7 +164,9 @@ final class MenuBarStatusItemController: NSObject {
         guard popover == nil else { return }
         let pop = NSPopover()
         pop.behavior = .transient
-        pop.animates = true
+        // Position before showing; animation from an off-screen size looks like a miss.
+        pop.animates = false
+        pop.delegate = self
         popover = pop
     }
 
@@ -176,14 +174,47 @@ final class MenuBarStatusItemController: NSObject {
         guard let appModel, let popover else { return }
         let root = MenuBarRootView()
             .environmentObject(appModel)
-            .frame(width: 420)
-        popover.contentViewController = NSHostingController(rootView: root)
+            .frame(width: MenuBarPopoverLayout.width)
+        let hosting = NSHostingController(rootView: root)
+        hosting.sizingOptions = .preferredContentSize
+        popover.contentViewController = hosting
+        hosting.view.layoutSubtreeIfNeeded()
+        let fitted = hosting.sizeThatFits(in: NSSize(width: MenuBarPopoverLayout.width, height: 4000))
+        popover.contentSize = NSSize(
+            width: MenuBarPopoverLayout.width,
+            height: max(fitted.height, 1)
+        )
     }
 
-    private func applyAppearance(isRecording: Bool) {
+    private static func toolTip(for appModel: AppModel?) -> String {
+        guard let appModel else { return "ClipDictate — click for controls" }
+        let shortcut = HotkeyShortcut.parse(from: appModel.settingsStore.settings.pushToTalkShortcut)
+            .compactUserLabel()
+        switch appModel.state {
+        case .recording:
+            return "Recording — release \(shortcut) to transcribe"
+        case .transcribing:
+            return "Transcribing…"
+        case .postProcessing:
+            return "Cleaning up…"
+        case .copied:
+            return "Copied to clipboard — paste with ⌘V"
+        case .error:
+            return "ClipDictate — something went wrong. Click for details."
+        case .idle:
+            return "ClipDictate — hold \(shortcut) to dictate"
+        }
+    }
+
+    private func applyAppearance(state: AppWorkflowState) {
         guard let button = statusItem?.button else { return }
 
-        let symbol = isRecording ? "mic.fill" : "mic.fill"
+        let isRecording: Bool = if case .recording = state { true } else { false }
+        let isCopied: Bool = if case .copied = state { true } else { false }
+        let isError: Bool = if case .error = state { true } else { false }
+
+        // Keep a stable “ Dictate” label so the extra stays visible; only “ Rec” while recording.
+        let symbol = isCopied ? "doc.on.clipboard" : "mic.fill"
         if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "ClipDictate") {
             let configured = image.withSymbolConfiguration(.init(pointSize: 13, weight: .semibold)) ?? image
             configured.isTemplate = true
@@ -192,10 +223,18 @@ final class MenuBarStatusItemController: NSObject {
             button.image = nil
         }
 
-        // Text label: unmistakable even when SF Symbols / tint fail, and harder to hide in overflow.
         button.title = isRecording ? " Rec" : " Dictate"
         button.imagePosition = .imageLeft
-        button.contentTintColor = isRecording ? .systemRed : nil
+        if isRecording {
+            button.contentTintColor = .systemRed
+        } else if isCopied {
+            button.contentTintColor = .systemGreen
+        } else if isError {
+            button.contentTintColor = .systemOrange
+        } else {
+            button.contentTintColor = nil
+        }
+        button.toolTip = Self.toolTip(for: appModel)
         button.appearsDisabled = false
         statusItem?.isVisible = true
         statusItem?.length = 88
@@ -231,9 +270,67 @@ final class MenuBarStatusItemController: NSObject {
             return
         }
         refreshPopover()
+        popover.show(
+            relativeTo: positioningRect(for: button),
+            of: button,
+            preferredEdge: .minY
+        )
+        clampPopoverToVisibleScreen()
         NSApp.activate(ignoringOtherApps: true)
-        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        clampPopoverToVisibleScreen()
+        DispatchQueue.main.async { [weak self] in
+            self?.clampPopoverToVisibleScreen()
+        }
         startMonitor()
+    }
+
+    func popoverDidShow(_ notification: Notification) {
+        clampPopoverToVisibleScreen()
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        stopMonitor()
+    }
+
+    private func positioningRect(for button: NSView) -> NSRect {
+        guard let window = button.window else { return button.bounds }
+        let buttonInScreen = window.convertToScreen(button.convert(button.bounds, to: nil))
+        let visible = screenForStatusButton(button)?.visibleFrame
+            ?? NSScreen.main?.visibleFrame
+            ?? .infinite
+        return MenuBarPopoverLayout.positioningRect(
+            buttonBounds: button.bounds,
+            buttonInScreen: buttonInScreen,
+            visible: visible
+        )
+    }
+
+    private func clampPopoverToVisibleScreen() {
+        guard let popover, popover.isShown else { return }
+        guard let popoverWindow = popover.contentViewController?.view.window else { return }
+        guard let button = statusItem?.button,
+              let screen = screenForStatusButton(button) else { return }
+        let clamped = MenuBarPopoverLayout.clampFrame(popoverWindow.frame, to: screen.visibleFrame)
+        if clamped != popoverWindow.frame {
+            popoverWindow.setFrame(clamped, display: true, animate: false)
+        }
+    }
+
+    private func screenForStatusButton(_ button: NSView) -> NSScreen? {
+        let mouse = NSEvent.mouseLocation
+        if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
+            return screen
+        }
+        if let screen = button.window?.screen {
+            return screen
+        }
+        if let window = button.window {
+            let frame = window.convertToScreen(button.convert(button.bounds, to: nil))
+            if let match = NSScreen.screens.first(where: { $0.frame.intersects(frame) }) {
+                return match
+            }
+        }
+        return NSScreen.main
     }
 
     private func showContextMenu() {
@@ -241,6 +338,12 @@ final class MenuBarStatusItemController: NSObject {
         let openItem = NSMenuItem(title: "Open ClipDictate", action: #selector(openPanel), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
+        let history = NSMenuItem(title: "History", action: #selector(openHistory), keyEquivalent: "")
+        history.target = self
+        menu.addItem(history)
+        let preview = NSMenuItem(title: "Preview HUD", action: #selector(previewHUD), keyEquivalent: "")
+        preview.target = self
+        menu.addItem(preview)
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
         settings.target = self
         menu.addItem(settings)
@@ -257,6 +360,8 @@ final class MenuBarStatusItemController: NSObject {
     }
 
     @objc private func openPanel() { togglePopover() }
+    @objc private func openHistory() { AppDelegate.shared?.presentHistory() }
+    @objc private func previewHUD() { appModel?.previewHUD() }
     @objc private func openSettings() { AppDelegate.shared?.presentSettings() }
     @objc private func quit() {
         appModel?.prepareForTeardown(hideHUD: true)

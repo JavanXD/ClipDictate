@@ -11,14 +11,14 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** Copied HUD clipboard toast + recording timer. Settings **Dictate** how-to (shortcut keycap, Globe/Fn Keyboard Settings, Preview HUD); HUD/sounds visible in Auto mode. Globe / Fn hold; 2 min max. Typical install: `~/Applications/ClipDictate.app`.
-- **Next:** Smoke Settings Dictate card + hold → quoted Copied HUD. Optional: Usage panel; 2-min countdown; **reboot** after Launch at login.
+- **Current (0.1.11 + unreleased):** Copied HUD clipboard toast + recording timer. Settings **Dictate** how-to. Menu bar popover gimmicks; popover stays on-screen at the right edge *(manual: user confirmed 2026-09-01)*. Globe / Fn hold; 2 min max. Typical install: `~/Applications/ClipDictate.app`.
+- **Next:** Optional: Usage panel; 2-min countdown; **reboot** after Launch at login.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (88 tests) *(verified: 2026-09-01, this batch)*
-  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch)*
+  - Verify PASS (97 tests) *(verified: 2026-09-01, popover stays on-screen at the right edge)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch — app left running)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
-  - Installed `~/Applications/ClipDictate.app` (Copied HUD restyle + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
+  - Installed `~/Applications/ClipDictate.app` (menu bar popover + Copied HUD + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
   - Agent tooling: `AGENTS.md`, `scripts/agent-smoke.sh`, skill `globe-fn-setup` *(2026-09-01)*
   - HistoryStore + cleanup/teardown workflow unit tests *(this batch)*
 
@@ -41,6 +41,7 @@ Single living checklist. Order = priority.
 Run `./scripts/agent-smoke.sh` for automated checks + this checklist.
 
 - [x] Hold → speak → release → Copied → paste *(manual: user confirmed working 2026-09-01)*
+- [x] Menu bar popover stays fully on-screen when Dictate is flush right *(manual: user confirmed 2026-09-01)*
 - [x] Short tap → “Recording too short” → Ready *(unit: `AppModelWorkflowTests.testShortTapRecordingTooShortGoesToError`; optional manual)*
 - [x] Missing/invalid key → clear error → idle *(unit: `testMissingAPIKeyPreflightGoesToError`, `AppErrorTests`; optional manual invalid key)*
 - [x] Cleanup on/off behaves as expected *(unit: `AppModelWorkflowTests.testCleanupDisabledSkipsCleanupAndCopiesRaw`, `testCleanupEnabledRunsCleanupAndCopiesCleanedText`; optional manual)*
