@@ -41,7 +41,7 @@ struct SettingsView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: SettingsLayout.sectionSpacing) {
                 SettingsCard(
                     systemImage: "checkmark.seal.fill",
                     title: "Setup",
@@ -55,6 +55,7 @@ struct SettingsView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: "checkmark.circle.fill")
                                     .foregroundStyle(.green)
+                                    .frame(width: SettingsLayout.iconWidth, alignment: .center)
                                 Text("Setup complete")
                                     .font(.subheadline.weight(.medium))
                                 Spacer(minLength: 0)
@@ -65,10 +66,9 @@ struct SettingsView: View {
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .padding(.horizontal, 4)
-                        .padding(.vertical, 2)
+                        .padding(.leading, SettingsLayout.bodyLeadingInset)
                     } else {
-                        VStack(alignment: .leading, spacing: 10) {
+                        VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                             if isSetupComplete {
                                 Button {
                                     setupDetailsExpanded = false
@@ -158,36 +158,39 @@ struct SettingsView: View {
                     title: "API key",
                     description: "Stays on this Mac. You need an OpenAI API key with credit. A ChatGPT plan does not pay for this."
                 ) {
-                    SecureField("Paste your OpenAI API key (starts with sk-)", text: $apiKeyDraft)
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                        SecureField("Paste your OpenAI API key (starts with sk-)", text: $apiKeyDraft)
 
-                    HStack {
-                        Button("Save") { saveApiKey() }
-                            .buttonStyle(.borderedProminent)
-                        if hasStoredAPIKey {
-                            Button("Remove") { removeSavedApiKey() }
-                                .buttonStyle(.bordered)
-                        }
-                        Button("Check key") {
-                            Task { @MainActor in
-                                apiKeyStatus = nil
-                                _ = await appModel.verifyAPIKeyAndLoadModels()
-                                syncApiKeyStatusFromHealth()
+                        HStack(spacing: 10) {
+                            Button("Save") { saveApiKey() }
+                                .buttonStyle(.borderedProminent)
+                            if hasStoredAPIKey {
+                                Button("Remove") { removeSavedApiKey() }
+                                    .buttonStyle(.bordered)
                             }
+                            Button("Check key") {
+                                Task { @MainActor in
+                                    apiKeyStatus = nil
+                                    _ = await appModel.verifyAPIKeyAndLoadModels()
+                                    syncApiKeyStatusFromHealth()
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(!hasAPIKey || appModel.apiKeyHealth.kind == .checking)
+                            Spacer(minLength: 0)
                         }
-                        .buttonStyle(.bordered)
-                        .disabled(!hasAPIKey || appModel.apiKeyHealth.kind == .checking)
-                    }
 
-                    apiKeyHealthPanel
+                        apiKeyHealthPanel
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Need a key?")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Need a key?")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
 
-                        HStack(spacing: 12) {
-                            Link("Get an API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
-                            Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
+                            HStack(spacing: 12) {
+                                Link("Get an API key", destination: URL(string: "https://platform.openai.com/api-keys")!)
+                                Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
+                            }
                         }
                     }
                 }
@@ -197,7 +200,7 @@ struct SettingsView: View {
                     title: "Auto mode",
                     description: "Recommended for most people. Turn this off only if you want to change models or shortcuts."
                 ) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                         Toggle("Use recommended defaults".loc, isOn: $autoModeDraft)
                             .onChange(of: autoModeDraft) { _, isEnabled in
                                 appModel.settingsStore.update { $0.autoMode = isEnabled }
@@ -206,13 +209,11 @@ struct SettingsView: View {
                                 }
                             }
 
-                        Text(
+                        SettingsFootnote(
                             autoModeDraft
-                            ? "Extra options are hidden. Turn Auto mode off to change shortcut, language, models, cleanup, and more.".loc
-                            : "Extra options are shown below.".loc
+                            ? "Extra options are hidden. Turn Auto mode off to change shortcut, language, models, cleanup, and more."
+                            : "Extra options are shown below."
                         )
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
                     }
                 }
 
@@ -221,7 +222,7 @@ struct SettingsView: View {
                     title: "Feedback",
                     description: "On-screen HUD and optional sounds while dictating."
                 ) {
-                    VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                         Toggle("Show HUD", isOn: showHUDBinding)
                             .onChange(of: appModel.settingsStore.settings.showHUD) { _, isEnabled in
                                 if isEnabled {
@@ -247,55 +248,51 @@ struct SettingsView: View {
                             title: "Shortcut",
                             description: "Press and hold to record. Release to transcribe."
                         ) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("Current: ".loc + currentHotkey.userLabel())
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                                SettingsFormRow("Shortcut") {
+                                    Picker("", selection: shortcutBinding) {
+                                        Text("Control + Space (hold)").tag(HotkeyShortcut.Preset.controlSpaceHold.rawValue)
+                                        Text("Option + Space (hold)").tag(HotkeyShortcut.Preset.optionSpaceHold.rawValue)
+                                        Text("Globe / Fn (hold)").tag(HotkeyShortcut.Preset.globeFnHold.rawValue)
 
-                                Picker("Shortcut", selection: shortcutBinding) {
-                                    Text("Control + Space (hold)").tag(HotkeyShortcut.Preset.controlSpaceHold.rawValue)
-                                    Text("Option + Space (hold)").tag(HotkeyShortcut.Preset.optionSpaceHold.rawValue)
-                                    Text("Globe / Fn (hold)").tag(HotkeyShortcut.Preset.globeFnHold.rawValue)
-
-                                    let current = appModel.settingsStore.settings.pushToTalkShortcut
-                                    let isPreset = HotkeyShortcut.Preset(rawValue: current) != nil
-                                    if !isPreset {
-                                        Text("Custom: \(currentHotkey.userLabel())")
-                                            .tag(current)
-                                    }
-                                }
-                                .disabled(appModel.isWorkflowBusy)
-                                .onChange(of: appModel.settingsStore.settings.pushToTalkShortcut) { _, _ in
-                                    appModel.restartHotkeyFromCurrentSettings()
-                                }
-
-                                Text("Requires Input Monitoring permission.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
-
-                                if appModel.isWorkflowBusy {
-                                    Text("Shortcut changes are paused while dictation is in progress.".loc)
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-
-                                if let warning = currentHotkey.conflictWarning() {
-                                    Label(warning, systemImage: "exclamationmark.triangle.fill")
-                                        .font(.footnote)
-                                        .foregroundStyle(.orange)
-                                        .fixedSize(horizontal: false, vertical: true)
-                                    if currentHotkey.isFunctionKey {
-                                        Button("Open Keyboard Settings") {
-                                            Permissions.openKeyboardSettings()
+                                        let current = appModel.settingsStore.settings.pushToTalkShortcut
+                                        let isPreset = HotkeyShortcut.Preset(rawValue: current) != nil
+                                        if !isPreset {
+                                            Text("Custom: \(currentHotkey.userLabel())")
+                                                .tag(current)
                                         }
-                                        .buttonStyle(.bordered)
+                                    }
+                                    .labelsHidden()
+                                    .disabled(appModel.isWorkflowBusy)
+                                    .onChange(of: appModel.settingsStore.settings.pushToTalkShortcut) { _, _ in
+                                        appModel.restartHotkeyFromCurrentSettings()
                                     }
                                 }
 
-                                if !hasAPIKey {
-                                    Text("Save an API key to enable transcription.")
-                                        .font(.footnote)
-                                        .foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 6) {
+                                    SettingsFootnote("Current: \(currentHotkey.userLabel())")
+                                    SettingsFootnote("Requires Input Monitoring permission.")
+
+                                    if appModel.isWorkflowBusy {
+                                        SettingsFootnote("Shortcut changes are paused while dictation is in progress.")
+                                    }
+
+                                    if let warning = currentHotkey.conflictWarning() {
+                                        Label(warning, systemImage: "exclamationmark.triangle.fill")
+                                            .font(.footnote)
+                                            .foregroundStyle(.orange)
+                                            .fixedSize(horizontal: false, vertical: true)
+                                        if currentHotkey.isFunctionKey {
+                                            Button("Open Keyboard Settings") {
+                                                Permissions.openKeyboardSettings()
+                                            }
+                                            .buttonStyle(.bordered)
+                                        }
+                                    }
+
+                                    if !hasAPIKey {
+                                        SettingsFootnote("Save an API key to enable transcription.")
+                                    }
                                 }
 
                                 ShortcutPickerCustomCapture(hasAPIKey: hasAPIKey, onCapture: { captured in
@@ -312,38 +309,39 @@ struct SettingsView: View {
                             title: "Language",
                             description: "Auto detects the language. Fixed always uses the language you choose."
                         ) {
-                            VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                 Picker("Language mode", selection: languageModeBinding) {
                                     Text("Auto").tag(LanguageMode.auto)
                                     Text("Fixed").tag(LanguageMode.fixed)
                                 }
                                 .pickerStyle(.segmented)
 
-                                Picker("Fixed language", selection: fixedLanguageBinding) {
-                                    Text("English").tag(FixedLanguage.english)
-                                    Text("German").tag(FixedLanguage.german)
-                                    Text("French").tag(FixedLanguage.french)
-                                    Text("Spanish").tag(FixedLanguage.spanish)
-                                    Text("Italian").tag(FixedLanguage.italian)
-                                    Text("Portuguese").tag(FixedLanguage.portuguese)
-                                    Text("Dutch").tag(FixedLanguage.dutch)
-                                    Text("Polish").tag(FixedLanguage.polish)
-                                    Text("Turkish").tag(FixedLanguage.turkish)
-                                    Text("Japanese").tag(FixedLanguage.japanese)
-                                    Text("Korean").tag(FixedLanguage.korean)
-                                    Text("Chinese").tag(FixedLanguage.chinese)
+                                SettingsFormRow("Fixed language") {
+                                    Picker("", selection: fixedLanguageBinding) {
+                                        Text("English").tag(FixedLanguage.english)
+                                        Text("German").tag(FixedLanguage.german)
+                                        Text("French").tag(FixedLanguage.french)
+                                        Text("Spanish").tag(FixedLanguage.spanish)
+                                        Text("Italian").tag(FixedLanguage.italian)
+                                        Text("Portuguese").tag(FixedLanguage.portuguese)
+                                        Text("Dutch").tag(FixedLanguage.dutch)
+                                        Text("Polish").tag(FixedLanguage.polish)
+                                        Text("Turkish").tag(FixedLanguage.turkish)
+                                        Text("Japanese").tag(FixedLanguage.japanese)
+                                        Text("Korean").tag(FixedLanguage.korean)
+                                        Text("Chinese").tag(FixedLanguage.chinese)
+                                    }
+                                    .labelsHidden()
+                                    .pickerStyle(.menu)
+                                    .disabled(appModel.settingsStore.settings.languageMode != .fixed)
+                                    .opacity(appModel.settingsStore.settings.languageMode == .fixed ? 1 : 0.6)
                                 }
-                                .pickerStyle(.menu)
-                                .disabled(appModel.settingsStore.settings.languageMode != .fixed)
-                                .opacity(appModel.settingsStore.settings.languageMode == .fixed ? 1 : 0.6)
 
-                                Text(
+                                SettingsFootnote(
                                     appModel.settingsStore.settings.languageMode == .fixed
-                                    ? "Transcription uses the language you chose.".loc
-                                    : "Auto detects the spoken language.".loc
+                                    ? "Transcription uses the language you chose."
+                                    : "Auto detects the spoken language."
                                 )
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
                             }
                         }
 
@@ -353,28 +351,25 @@ struct SettingsView: View {
                                 title: "Transcription model",
                                 description: "Choose a faster or a higher-quality model."
                             ) {
-                                VStack(alignment: .leading, spacing: 8) {
+                                VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                     if appModel.modelAvailabilityState == .loading {
-                                        Text("Checking available models…")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
+                                        SettingsFootnote("Checking available models…")
                                     }
 
                                     if !appModel.availableTranscriptionModels.isEmpty {
-                                        Picker("Model", selection: transcriptionModelBinding) {
-                                            ForEach(appModel.availableTranscriptionModels, id: \.self) { model in
-                                                Text(model).tag(model)
+                                        SettingsFormRow("Model") {
+                                            Picker("", selection: transcriptionModelBinding) {
+                                                ForEach(appModel.availableTranscriptionModels, id: \.self) { model in
+                                                    Text(model).tag(model)
+                                                }
                                             }
+                                            .labelsHidden()
+                                            .pickerStyle(.menu)
                                         }
-                                        .pickerStyle(.menu)
                                     } else if appModel.modelAvailabilityState == .ready {
-                                        Text("No transcription models available for this API key.")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
+                                        SettingsFootnote("No transcription models available for this API key.")
                                     } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
-                                        Text(message)
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
+                                        SettingsFootnote(message)
                                     }
                                 }
                                 .disabled(appModel.availableTranscriptionModels.isEmpty)
@@ -385,79 +380,79 @@ struct SettingsView: View {
                                 title: "Cleanup (optional)",
                                 description: "Improves punctuation and readability before copying."
                             ) {
-                                VStack(alignment: .leading, spacing: 10) {
+                                VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                     Toggle("Improve text before copy", isOn: cleanupEnabledBinding)
 
                                     if appModel.settingsStore.settings.cleanupEnabled && hasAPIKey {
-                                        Picker("Preset", selection: cleanupPresetBinding) {
-                                            Text("Minimal cleanup").tag(AppSettings.CleanupPreset.minimal)
-                                            Text("Email/message cleanup").tag(AppSettings.CleanupPreset.emailMessage)
-                                            Text("Custom instructions").tag(AppSettings.CleanupPreset.custom)
+                                        SettingsFormRow("Preset") {
+                                            Picker("", selection: cleanupPresetBinding) {
+                                                Text("Minimal cleanup").tag(AppSettings.CleanupPreset.minimal)
+                                                Text("Email/message cleanup").tag(AppSettings.CleanupPreset.emailMessage)
+                                                Text("Custom instructions").tag(AppSettings.CleanupPreset.custom)
+                                            }
+                                            .labelsHidden()
+                                            .pickerStyle(.menu)
                                         }
-                                        .pickerStyle(.menu)
 
-                                        VStack(alignment: .leading, spacing: 8) {
+                                        VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                             if appModel.modelAvailabilityState == .loading {
-                                                Text("Checking available models…")
-                                                    .font(.footnote)
-                                                    .foregroundStyle(.secondary)
+                                                SettingsFootnote("Checking available models…")
                                             }
 
                                             if !appModel.availableCleanupModels.isEmpty {
-                                                Picker("Cleanup model", selection: cleanupModelBinding) {
-                                                    ForEach(appModel.availableCleanupModels, id: \.self) { model in
-                                                        Text(model).tag(model)
+                                                SettingsFormRow("Cleanup model") {
+                                                    Picker("", selection: cleanupModelBinding) {
+                                                        ForEach(appModel.availableCleanupModels, id: \.self) { model in
+                                                            Text(model).tag(model)
+                                                        }
                                                     }
+                                                    .labelsHidden()
+                                                    .pickerStyle(.menu)
                                                 }
-                                                .pickerStyle(.menu)
                                             } else if appModel.modelAvailabilityState == .ready {
-                                                Text("No cleanup models available for this API key.")
-                                                    .font(.footnote)
-                                                    .foregroundStyle(.secondary)
+                                                SettingsFootnote("No cleanup models available for this API key.")
                                             } else if case .error(let message) = appModel.modelAvailabilityState, hasAPIKey {
-                                                Text(message)
-                                                    .font(.footnote)
-                                                    .foregroundStyle(.secondary)
+                                                SettingsFootnote(message)
                                             }
                                         }
                                         .disabled(appModel.availableCleanupModels.isEmpty)
 
                                         if appModel.settingsStore.settings.cleanupPreset == .custom {
-                                            Text("Custom instructions")
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
-
-                                            Text("You can use this for translation and writing style. Example: German speech -> English output in software-engineering tone.")
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
-
-                                            TextEditor(text: cleanupCustomInstructionsBinding)
-                                                .frame(height: 95)
-                                                .overlay(
-                                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                                        .stroke(Color.secondary.opacity(appModel.settingsStore.settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 0.9), lineWidth: 1)
-                                                )
-
                                             VStack(alignment: .leading, spacing: 8) {
-                                                Text("Suggestions")
+                                                Text("Custom instructions")
                                                     .font(.footnote)
                                                     .foregroundStyle(.secondary)
 
-                                                LazyVGrid(
-                                                    columns: [GridItem(.adaptive(minimum: 120), spacing: 8)],
-                                                    alignment: .leading,
-                                                    spacing: 8
-                                                ) {
-                                                    Button("Light") { setCleanupCustomInstructions(lightCleanupSuggestion) }
-                                                        .buttonStyle(.bordered)
-                                                    Button("Email") { setCleanupCustomInstructions(emailCleanupSuggestion) }
-                                                        .buttonStyle(.bordered)
-                                                    Button("Tech") { setCleanupCustomInstructions(techTermsCleanupSuggestion) }
-                                                        .buttonStyle(.bordered)
-                                                    Button("DE -> EN Tech Journal") { setCleanupCustomInstructions(germanToEnglishTechJournalSuggestion) }
-                                                        .buttonStyle(.bordered)
-                                                    Button("Meeting Summary EN") { setCleanupCustomInstructions(meetingSummaryEnglishSuggestion) }
-                                                        .buttonStyle(.bordered)
+                                                SettingsFootnote("You can use this for translation and writing style. Example: German speech -> English output in software-engineering tone.")
+
+                                                TextEditor(text: cleanupCustomInstructionsBinding)
+                                                    .frame(height: 95)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                                            .stroke(Color.secondary.opacity(appModel.settingsStore.settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0.35 : 0.9), lineWidth: 1)
+                                                    )
+
+                                                VStack(alignment: .leading, spacing: 8) {
+                                                    Text("Suggestions")
+                                                        .font(.footnote)
+                                                        .foregroundStyle(.secondary)
+
+                                                    LazyVGrid(
+                                                        columns: [GridItem(.adaptive(minimum: 120), spacing: 8)],
+                                                        alignment: .leading,
+                                                        spacing: 8
+                                                    ) {
+                                                        Button("Light") { setCleanupCustomInstructions(lightCleanupSuggestion) }
+                                                            .buttonStyle(.bordered)
+                                                        Button("Email") { setCleanupCustomInstructions(emailCleanupSuggestion) }
+                                                            .buttonStyle(.bordered)
+                                                        Button("Tech") { setCleanupCustomInstructions(techTermsCleanupSuggestion) }
+                                                            .buttonStyle(.bordered)
+                                                        Button("DE -> EN Tech Journal") { setCleanupCustomInstructions(germanToEnglishTechJournalSuggestion) }
+                                                            .buttonStyle(.bordered)
+                                                        Button("Meeting Summary EN") { setCleanupCustomInstructions(meetingSummaryEnglishSuggestion) }
+                                                            .buttonStyle(.bordered)
+                                                    }
                                                 }
                                             }
                                         }
@@ -490,15 +485,28 @@ struct SettingsView: View {
                             title: "Auto-fix (memory)",
                             description: "Automatically replace words that are often misheard."
                         ) {
-                            VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                 Toggle("Auto-fix common mistakes", isOn: correctionsEnabledBinding)
 
                                 if appModel.settingsStore.settings.correctionsEnabled {
-                                    VStack(alignment: .leading, spacing: 10) {
-                                        HStack(spacing: 8) {
-                                            TextField("Misheard", text: $correctionFromDraft)
+                                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                                        HStack(alignment: .bottom, spacing: 10) {
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Misheard")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                TextField("ht", text: $correctionFromDraft)
+                                            }
                                             Text("→")
-                                            TextField("Replace with", text: $correctionToDraft)
+                                                .font(.title3)
+                                                .foregroundStyle(.secondary)
+                                                .padding(.bottom, 6)
+                                            VStack(alignment: .leading, spacing: 4) {
+                                                Text("Replace with")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                TextField("how to", text: $correctionToDraft)
+                                            }
                                         }
 
                                         Button("Add rule") { addCorrectionRule() }
@@ -506,21 +514,17 @@ struct SettingsView: View {
                                             .disabled(correctionFromDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
                                                       correctionToDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
 
-                                        Text("Example: `ht` → `how to`")
-                                            .font(.footnote)
-                                            .foregroundStyle(.secondary)
+                                        SettingsFootnote("Example: `ht` → `how to`")
 
                                         if appModel.settingsStore.settings.corrections.isEmpty {
-                                            Text("Add your first rule.")
-                                                .font(.footnote)
-                                                .foregroundStyle(.secondary)
+                                            SettingsFootnote("Add your first rule.")
                                         } else {
                                             VStack(alignment: .leading, spacing: 6) {
                                                 ForEach(appModel.settingsStore.settings.corrections) { rule in
-                                                    HStack {
+                                                    HStack(spacing: 8) {
                                                         Text("\(rule.from) → \(rule.to)")
                                                             .lineLimit(1)
-                                                        Spacer()
+                                                        Spacer(minLength: 0)
                                                         Button { removeCorrectionRule(rule.id) } label: {
                                                             Image(systemName: "trash")
                                                         }
@@ -539,11 +543,9 @@ struct SettingsView: View {
                             title: "Clipboard & history",
                             description: "How text is prepared for paste and how many transcripts to keep."
                         ) {
-                            VStack(alignment: .leading, spacing: 10) {
+                            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                                 Toggle("Paste-ready mode", isOn: pasteReadyModeBinding)
-                                Text("Trims whitespace and lightly normalizes punctuation before copying.")
-                                    .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                SettingsFootnote("Trims whitespace and lightly normalizes punctuation before copying.")
 
                                 Stepper(value: $historyLengthDraft, in: 5...50, step: 1) {
                                     Text("History length: ".loc + "\(appModel.settingsStore.settings.historyLength)")
@@ -582,23 +584,22 @@ struct SettingsView: View {
                     title: "Startup",
                     description: "Open ClipDictate automatically when you log in."
                 ) {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                         Toggle("Launch at login", isOn: launchAtLoginBinding)
 
-                        Text(LaunchAtLoginService.statusDescription)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        SettingsFootnote(LaunchAtLoginService.statusDescription)
 
                         if case .notFound = SMAppService.mainApp.status {
                             Text("Launch at login needs the installed ClipDictate.app.")
                                 .font(.footnote)
                                 .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 4)
+            .padding(12)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear {
@@ -619,34 +620,20 @@ struct SettingsView: View {
 
     @ViewBuilder
     private var dictateHowTo: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(currentHotkey.compactUserLabel())
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.primary.opacity(0.08))
-                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .stroke(Color.primary.opacity(0.14), lineWidth: 1)
-                    )
+        VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+            HStack(alignment: .center, spacing: 12) {
+                ShortcutKeycap(label: currentHotkey.compactUserLabel())
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Hold to record · release to copy")
                         .font(.subheadline)
-                    Text("Copied to the clipboard — paste with ⌘V")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    SettingsFootnote("Copied to the clipboard — paste with ⌘V")
                 }
                 Spacer(minLength: 0)
             }
 
             if currentHotkey.isFunctionKey {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("If the key does nothing, set Keyboard → “Press Globe key to” → Do Nothing, and turn off the system Dictation shortcut.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 8) {
+                    SettingsFootnote("If the key does nothing, set Keyboard → “Press Globe key to” → Do Nothing, and turn off the system Dictation shortcut.")
                     Button("Open Keyboard Settings") {
                         Permissions.openKeyboardSettings()
                     }
@@ -668,6 +655,7 @@ struct SettingsView: View {
                     }
                     .buttonStyle(.borderless)
                 }
+                Spacer(minLength: 0)
             }
         }
     }
@@ -744,6 +732,58 @@ struct SettingsView: View {
         }
     }
 
+    private enum SettingsLayout {
+        static let iconWidth: CGFloat = 22
+        static let iconTitleSpacing: CGFloat = 10
+        static let bodyLeadingInset: CGFloat = iconWidth + iconTitleSpacing
+        static let cardPadding: CGFloat = 14
+        static let sectionSpacing: CGFloat = 12
+        static let contentSpacing: CGFloat = 10
+        static let formLabelWidth: CGFloat = 148
+        static let stepExtraLeadingInset: CGFloat = 52
+    }
+
+    private struct SettingsFootnote: View {
+        let text: String
+
+        init(_ text: String) {
+            self.text = text
+        }
+
+        var body: some View {
+            Text(text.loc)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private struct SettingsFormRow<Control: View>: View {
+        let label: String
+        let labelWidth: CGFloat
+        let control: Control
+
+        init(
+            _ label: String,
+            labelWidth: CGFloat = SettingsLayout.formLabelWidth,
+            @ViewBuilder control: () -> Control
+        ) {
+            self.label = label
+            self.labelWidth = labelWidth
+            self.control = control()
+        }
+
+        var body: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(label.loc)
+                    .frame(width: labelWidth, alignment: .leading)
+                control
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+    }
+
     private struct SettingsCard<Content: View>: View {
         let systemImage: String
         let title: String
@@ -757,7 +797,7 @@ struct SettingsView: View {
             systemImage: String,
             title: String,
             description: String? = nil,
-            bodyLeadingInset: CGFloat = 32,
+            bodyLeadingInset: CGFloat = SettingsLayout.bodyLeadingInset,
             @ViewBuilder content: () -> Content
         ) {
             self.systemImage = systemImage
@@ -768,12 +808,12 @@ struct SettingsView: View {
         }
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .top, spacing: 10) {
+            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                HStack(alignment: .top, spacing: SettingsLayout.iconTitleSpacing) {
                     Image(systemName: systemImage)
                         .foregroundStyle(.secondary)
                         .font(.system(size: 16))
-                        .frame(width: 22, alignment: .center)
+                        .frame(width: SettingsLayout.iconWidth, alignment: .center)
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -804,11 +844,10 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.leading, bodyLeadingInset)
             }
-            .padding(14)
+            .padding(SettingsLayout.cardPadding)
             .background(.thinMaterial)
             .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 2)
         }
     }
 
@@ -844,7 +883,7 @@ struct SettingsView: View {
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
+                HStack(alignment: .center, spacing: 8) {
                     ZStack {
                         Circle()
                             .fill(isComplete ? Color.green.opacity(0.85) : Color.secondary.opacity(0.20))
@@ -857,12 +896,13 @@ struct SettingsView: View {
 
                     Image(systemName: systemStatusImage)
                         .foregroundStyle(isComplete ? Color.green.opacity(0.9) : .secondary)
+                        .frame(width: 16, alignment: .center)
 
                     Text(title.loc)
                         .font(.subheadline)
                         .foregroundStyle(.primary)
 
-                    Spacer()
+                    Spacer(minLength: 8)
 
                     if let accessoryActionTitle, let accessoryAction {
                         Button(accessoryActionTitle.loc, action: accessoryAction)
@@ -880,6 +920,7 @@ struct SettingsView: View {
                 }
 
                 extra
+                    .padding(.leading, SettingsLayout.stepExtraLeadingInset)
             }
             .padding(12)
             .background(
@@ -1040,7 +1081,7 @@ struct SettingsView: View {
         @State private var isCapturing = false
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
                 Text("Custom shortcut")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -1063,7 +1104,7 @@ struct SettingsView: View {
                         Text("Press keys now (Esc cancels)")
                             .font(.subheadline)
                             .foregroundStyle(.primary)
-                        Spacer()
+                        Spacer(minLength: 0)
                         Button("Cancel") {
                             isCapturing = false
                         }
@@ -1084,15 +1125,16 @@ struct SettingsView: View {
                     .disabled(false)
 
                     if !hasAPIKey {
-                        Text("You can set a shortcut now. Transcription still needs an API key.")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
+                        SettingsFootnote("You can set a shortcut now. Transcription still needs an API key.")
                     }
                 }
             }
             .padding(10)
-            .background(.thinMaterial)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            )
         }
     }
 
