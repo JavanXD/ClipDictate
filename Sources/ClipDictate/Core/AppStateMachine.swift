@@ -484,7 +484,7 @@ final class AppModel: ObservableObject {
     }
 
     private func scheduleRecordingAutoStop() {
-        cancelRecordingAutoStop()
+        cancelRecordingAutoStopTask()
 
         let seconds = maxRecordingDurationSeconds
         guard seconds > 0 else { return }
@@ -544,9 +544,13 @@ final class AppModel: ObservableObject {
         await handleRecordingTimeout()
     }
 
-    private func cancelRecordingAutoStop() {
+    private func cancelRecordingAutoStopTask() {
         recordingAutoStopTask?.cancel()
         recordingAutoStopTask = nil
+    }
+
+    private func cancelRecordingAutoStop() {
+        cancelRecordingAutoStopTask()
         cancelRecordingElapsedTicker()
     }
 

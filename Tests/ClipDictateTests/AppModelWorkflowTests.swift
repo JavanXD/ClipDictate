@@ -240,6 +240,29 @@ final class AppModelWorkflowTests: XCTestCase {
         await press.value
     }
 
+    func testRecordingElapsedTickerUpdatesDuringRecording() async {
+        let hud = SpyHUDService()
+        let harness = makeHarness(hudService: hud)
+
+        await harness.model.handleManualPressed()
+        guard case .recording = harness.model.state else {
+            return XCTFail("expected recording, got \(String(describing: harness.model.state))")
+        }
+
+        try? await Task.sleep(nanoseconds: 600_000_000)
+
+        XCTAssertGreaterThan(hud.elapsedUpdates.count, 1, "elapsed ticker should tick after auto-stop is scheduled")
+        XCTAssertGreaterThan(hud.lastElapsed ?? 0, 0)
+
+        await harness.model.handleManualReleased()
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            if case .error = harness.model.state { return true }
+            if case .idle = harness.model.state { return true }
+            return false
+        }
+    }
+
     // MARK: - Helpers
 
     private struct Harness {
@@ -252,7 +275,10 @@ final class AppModelWorkflowTests: XCTestCase {
         let usage: UsageStore
     }
 
-    private func makeHarness(apiKeyReference: String = "test-api-key-ref") -> Harness {
+    private func makeHarness(
+        apiKeyReference: String = "test-api-key-ref",
+        hudService: HUDService? = nil
+    ) -> Harness {
         let defaults = UserDefaults(suiteName: settingsSuiteName)!
         defaults.removePersistentDomain(forName: settingsSuiteName)
         let settings = SettingsStore(defaults: defaults)
@@ -282,7 +308,7 @@ final class AppModelWorkflowTests: XCTestCase {
             transcriptionClient: transcription,
             cleanupService: cleanup,
             clipboardService: clipboard,
-            hudService: NoopHUDService()
+            hudService: hudService ?? NoopHUDService()
         )
 
         return Harness(
@@ -481,4 +507,21 @@ private final class CountingHotkeyService: HotkeyService {
     }
 
     func resetHoldState() {}
+}
+
+@MainActor
+private final class SpyHUDService: HUDService {
+    private(set) var elapsedUpdates: [TimeInterval] = []
+    var lastElapsed: TimeInterval? { elapsedUpdates.last }
+
+    func showRecording() {}
+    func updateRecordingLevel(_ level: Float) {}
+    func updateRecordingCaption(_ message: String) {}
+    func updateRecordingElapsed(_ seconds: TimeInterval) {
+        elapsedUpdates.append(seconds)
+    }
+    func showProcessing(_ message: String) {}
+    func showCopied(snippet: String) {}
+    func showError(_ message: String) {}
+    func hide() {}
 }
