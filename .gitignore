@@ -22,6 +22,8 @@ dist/
 # Local secrets — never commit real credentials
 Secrets/openai_api_key.txt
 Secrets/codesign-identity.txt
+Secrets/*.bak
+**/*.pre-secrets-migration.bak
 **/local-dev-openai-api-key
 .env
 .env.*

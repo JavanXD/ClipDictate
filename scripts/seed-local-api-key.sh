@@ -33,6 +33,12 @@ if [[ ! -e "$REPO_SECRET" && -f "$CANONICAL_KEY" ]]; then
   ln -sf "$CANONICAL_KEY" "$REPO_SECRET"
 fi
 
+# Drop one-time migration backup once canonical store + symlink are in place.
+MIGRATION_BAK="${REPO_SECRET}.pre-secrets-migration.bak"
+if [[ -f "$MIGRATION_BAK" && -f "$CANONICAL_KEY" && -L "$REPO_SECRET" ]]; then
+  rm -f "$MIGRATION_BAK"
+fi
+
 export CANONICAL_KEY REPO_SECRET APP_SUPPORT_SEED
 
 python3 <<'PY'

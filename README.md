@@ -95,9 +95,13 @@ Then:
 git clone https://github.com/JavanXD/ClipDictate.git
 cd ClipDictate
 
+# Option A (recommended): canonical secrets file outside the repo
+${EDITOR:-nano} ~/Projects/.secrets/clipdictate-openai.txt   # paste sk-...
+./scripts/seed-local-api-key.sh
+
+# Option B: repo-local copy (gitignored)
 cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
-# or edit ~/Projects/.secrets/clipdictate-openai.txt (canonical; see Secrets/README.md)
-# paste your sk-... key (gitignored)
+# paste sk-... then ./scripts/seed-local-api-key.sh
 
 ./scripts/verify.sh
 ./scripts/install-local.sh
