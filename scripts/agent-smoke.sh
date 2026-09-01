@@ -66,10 +66,10 @@ Required once per release / install gate:
   [ ] Hold → speak → release → Copied → paste (Notes/Slack)
 
 Optional edge cases (unit tests cover logic; manual confirms UX):
-  [ ] Short tap → "Recording too short" → Ready (~3s)
-  [ ] Missing/invalid API key → clear error → idle
-  [ ] Cleanup on/off behaves as expected
-  [ ] Quit mid-transcribe → relaunch idle
+  [ ] Short tap → "Recording too short" → Ready (~3s)  (unit: AppModelWorkflowTests)
+  [ ] Missing/invalid API key → clear error → idle  (unit: AppModelWorkflowTests, AppErrorTests)
+  [ ] Cleanup on/off behaves as expected  (unit: testCleanupDisabled/Enabled…)
+  [ ] Quit mid-transcribe → relaunch idle  (unit: testTeardownDuringTranscribing…, testFreshModelStartsIdle)
 
 0.1.11-specific (optional):
   [ ] Usage panel updates after one successful dictation

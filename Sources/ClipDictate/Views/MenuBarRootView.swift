@@ -150,6 +150,7 @@ struct MenuBarRootView: View {
     @ViewBuilder
     private var pressedIndicator: some View {
         let isRecording = uiPhase == .recording
+        let isCopied = uiPhase == .copied
         let title: String = switch uiPhase {
         case .idle: "Ready".loc
         case .recording: "Recording".loc
@@ -162,22 +163,37 @@ struct MenuBarRootView: View {
             if isRecording { return "Release to transcribe".loc }
             if uiPhase == .transcribing { return "Please wait while audio is processed.".loc }
             if uiPhase == .postProcessing { return "Please wait while text cleanup runs.".loc }
-            if uiPhase == .copied { return "Ready to paste with Cmd+V.".loc }
+            if uiPhase == .copied { return HUDCopiedSnippet.pasteHint.loc }
             if uiPhase == .error { return appModel.state.description }
             return ("Hold ".loc + hotkeyInstructionText())
         }()
+        let titleColor: Color = {
+            if isRecording { return .red }
+            if isCopied { return Color.green.opacity(0.95) }
+            return .primary
+        }()
+        let fillColor: Color = {
+            if isRecording { return Color.red.opacity(0.20) }
+            if isCopied { return Color.green.opacity(0.14) }
+            return Color.secondary.opacity(0.10)
+        }()
+        let strokeColor: Color = {
+            if isRecording { return Color.red.opacity(0.65) }
+            if isCopied { return Color.green.opacity(0.45) }
+            return Color.secondary.opacity(0.2)
+        }()
 
         RoundedRectangle(cornerRadius: 12, style: .continuous)
-            .fill(isRecording ? Color.red.opacity(0.20) : Color.secondary.opacity(0.10))
+            .fill(fillColor)
             .overlay(
                 HStack(spacing: 10) {
-                    Image(systemName: isRecording ? "mic.fill" : "mic")
-                        .foregroundStyle(isRecording ? .red : .secondary)
+                    Image(systemName: isRecording ? "mic.fill" : (isCopied ? "doc.on.clipboard" : "mic"))
+                        .foregroundStyle(isRecording ? Color.red : (isCopied ? Color.green.opacity(0.95) : Color.secondary))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(title)
                             .font(.subheadline)
                             .fontWeight(.semibold)
-                            .foregroundStyle(isRecording ? .red : .primary)
+                            .foregroundStyle(titleColor)
                         Text(subtitle)
                             .font(.footnote)
                             .foregroundStyle(.secondary)
@@ -192,7 +208,7 @@ struct MenuBarRootView: View {
             .scaleEffect(isRecording ? 0.98 : 1.0)
             .overlay(
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .stroke(isRecording ? Color.red.opacity(0.65) : Color.secondary.opacity(0.2), lineWidth: 1)
+                    .stroke(strokeColor, lineWidth: 1)
             )
             .onTapGesture {
                 // Ignore non-left-click interactions (e.g. right-click/context click).

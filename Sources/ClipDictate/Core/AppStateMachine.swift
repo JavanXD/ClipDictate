@@ -38,6 +38,8 @@ final class AppModel: ObservableObject {
     private var hasStartedHotkey = false
     private var stateResetTask: Task<Void, Never>?
     private var recordingAutoStopTask: Task<Void, Never>?
+    private var recordingElapsedTask: Task<Void, Never>?
+    private var recordingStartedAt: Date?
     private var workflowTask: Task<Void, Never>?
     private var modelRefreshTask: Task<Void, Never>?
     private var modelRefreshGeneration: UInt64 = 0
@@ -328,7 +330,7 @@ final class AppModel: ObservableObject {
 
         do {
             try copyToClipboard(text)
-            hudService.showCopied()
+            hudService.showCopied(snippet: text)
         } catch {
             hudService.showError("Clipboard copy failed".loc)
         }
@@ -338,9 +340,9 @@ final class AppModel: ObservableObject {
         historyStore.delete(jobID: jobID)
     }
 
-    /// Settings → Preview HUD.
+    /// Settings → Preview HUD (success toast, not an error).
     func previewHUD() {
-        hudService.showError("HUD preview".loc)
+        hudService.showCopied(snippet: "Preview of copied text")
     }
 
     // MARK: - Workflow events
@@ -408,6 +410,7 @@ final class AppModel: ObservableObject {
                 return
             }
 
+            startRecordingElapsedTicker(sessionID: sessionID)
             scheduleRecordingAutoStop()
         } catch is CancellationError {
             guard sessionID == captureSessionID else { return }
@@ -544,6 +547,36 @@ final class AppModel: ObservableObject {
     private func cancelRecordingAutoStop() {
         recordingAutoStopTask?.cancel()
         recordingAutoStopTask = nil
+        cancelRecordingElapsedTicker()
+    }
+
+    private func startRecordingElapsedTicker(sessionID: UInt64) {
+        recordingElapsedTask?.cancel()
+        recordingStartedAt = Date()
+        hudService.updateRecordingElapsed(0)
+        recordingElapsedTask = Task { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(nanoseconds: 250_000_000)
+                } catch {
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                self?.tickRecordingElapsedIfCurrent(sessionID: sessionID)
+            }
+        }
+    }
+
+    private func tickRecordingElapsedIfCurrent(sessionID: UInt64) {
+        guard sessionID == captureSessionID else { return }
+        guard case .recording = state, let start = recordingStartedAt else { return }
+        hudService.updateRecordingElapsed(Date().timeIntervalSince(start))
+    }
+
+    private func cancelRecordingElapsedTicker() {
+        recordingElapsedTask?.cancel()
+        recordingElapsedTask = nil
+        recordingStartedAt = nil
     }
 
     private func stopCaptureAndTranscribe(sessionID: UInt64) async {
@@ -640,7 +673,7 @@ final class AppModel: ObservableObject {
             }
 
             try copyToClipboard(trimmedFinalString)
-            hudService.showCopied()
+            hudService.showCopied(snippet: trimmedFinalString)
 
             workingJob.status = .copied
             workingJob.errorMessage = nil
@@ -745,7 +778,7 @@ final class AppModel: ObservableObject {
             }
 
             try copyToClipboard(trimmedFinalString)
-            hudService.showCopied()
+            hudService.showCopied(snippet: trimmedFinalString)
 
             workingJob.status = .copied
             workingJob.errorMessage = nil

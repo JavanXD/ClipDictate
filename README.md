@@ -53,7 +53,7 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 - **Menu bar first** — mic + **Dictate** status item; no Dock icon by default  
 - **Press-and-hold** global shortcut (configurable; default **Globe / Fn (hold)**). If the key does nothing, set Keyboard → “Press Globe key to” → **Do Nothing** and turn off system Dictation on the Globe key.
 - **2-minute recording cap** — soft HUD warning ~15s before the limit, then an intentional **3…2…1** countdown before auto-release → transcribe (audio is not dropped)  
-- **Tiny HUD** that never steals keyboard focus  
+- **Tiny HUD** that never steals keyboard focus — on success, shows a short **quoted snippet** of what was copied
 - **OpenAI** transcription + optional cleanup presets / custom instructions  
 - **Auto mode** — sensible defaults; turn off only when you want to tune models, language, or shortcuts  
 - **Local history** of recent jobs (copy / delete)  

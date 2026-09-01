@@ -158,6 +158,72 @@ final class AppModelWorkflowTests: XCTestCase {
         XCTAssertFalse(harness.model.isWorkflowBusy)
     }
 
+    func testCleanupDisabledSkipsCleanupAndCopiesRaw() async {
+        let harness = makeHarness()
+        harness.model.settingsStore.update { $0.cleanupEnabled = false }
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            return false
+        }
+
+        XCTAssertEqual(harness.cleanup.cleanupCount, 0)
+        XCTAssertEqual(harness.clipboard.lastCopied, "hello from mock")
+        XCTAssertEqual(harness.usage.ledger.allTime.cleanupCalls, 0)
+    }
+
+    func testCleanupEnabledRunsCleanupAndCopiesCleanedText() async {
+        let harness = makeHarness()
+        harness.model.settingsStore.update { $0.cleanupEnabled = true }
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            return false
+        }
+
+        XCTAssertEqual(harness.cleanup.cleanupCount, 1)
+        XCTAssertEqual(harness.clipboard.lastCopied, "hello from mock cleaned")
+        XCTAssertEqual(harness.usage.ledger.allTime.cleanupCalls, 1)
+    }
+
+    func testTeardownDuringTranscribingAbortsAndReturnsIdle() async {
+        let harness = makeHarness()
+        harness.transcription.delayNanoseconds = 200_000_000
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        let release = Task { await harness.model.handleManualReleased() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+
+        guard case .transcribing = harness.model.state else {
+            return XCTFail("expected transcribing, got \(String(describing: harness.model.state))")
+        }
+
+        harness.model.prepareForTeardown(hideHUD: true)
+        await release.value
+
+        guard case .idle = harness.model.state else {
+            return XCTFail("expected idle after teardown, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertNil(harness.clipboard.lastCopied)
+        XCTAssertFalse(harness.model.isWorkflowBusy)
+    }
+
+    func testFreshModelStartsIdle() {
+        let harness = makeHarness()
+        guard case .idle = harness.model.state else {
+            return XCTFail("expected idle on launch, got \(harness.model.state)")
+        }
+    }
+
     func testRestartHotkeySkippedWhileBusy() async {
         let harness = makeHarness()
         harness.capture.startDelayNanoseconds = 200_000_000
@@ -293,6 +359,7 @@ private final class MockTranscriptionClient: TranscriptionClient {
     }
 
     var mode: Mode = .text("hello from mock")
+    var delayNanoseconds: UInt64 = 0
     private(set) var transcribeCount = 0
 
     func transcribe(
@@ -303,6 +370,9 @@ private final class MockTranscriptionClient: TranscriptionClient {
         transcribeCount += 1
         _ = audioURL
         _ = settings
+        if delayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: delayNanoseconds)
+        }
 
         switch mode {
         case .fail(let error):

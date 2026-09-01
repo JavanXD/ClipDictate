@@ -9,19 +9,28 @@ final class TransientHUDService: HUDService {
 
     private var panel: NSPanel?
     private var iconView: NSImageView?
-    private var messageField: NSTextField?
+    private var titleField: NSTextField?
+    private var detailField: NSTextField?
+    private var hintField: NSTextField?
+    private var elapsedField: NSTextField?
+    private var textStack: NSStackView?
     private var levelMeterView: RecordingLevelMeterView?
     private var levelMeterWidthConstraint: NSLayoutConstraint?
-    private var textMeterSpacingConstraint: NSLayoutConstraint?
+    private var elapsedWidthConstraint: NSLayoutConstraint?
+    private var stackElapsedSpacingConstraint: NSLayoutConstraint?
+    private var elapsedMeterSpacingConstraint: NSLayoutConstraint?
     private var dismissWorkItem: DispatchWorkItem?
     private var isShowingRecording = false
 
     private let minWidth: CGFloat = 200
+    private let copiedMinWidth: CGFloat = 280
     private let horizontalPadding: CGFloat = 14
     private let iconSize: CGFloat = 16
     private let iconTextSpacing: CGFloat = 8
+    private let accessorySpacing: CGFloat = 8
     private let textMeterSpacing: CGFloat = 10
     private let meterWidth: CGFloat = 36
+    private let elapsedWidth: CGFloat = 36
     private let screenPadding: CGFloat = 16
 
     init(showEnabled: @escaping () -> Bool, playSoundsEnabled: @escaping () -> Bool) {
@@ -31,12 +40,16 @@ final class TransientHUDService: HUDService {
 
     func showRecording() {
         isShowingRecording = true
-        show(message: "Recording…", iconSystemName: "mic.fill", iconTintColor: .systemRed, dismissAfter: nil)
+        applyChrome(iconSystemName: "mic.fill", iconTintColor: .systemRed)
+        titleField?.stringValue = "Recording…"
+        titleField?.textColor = .systemRed
+        titleField?.font = .systemFont(ofSize: 13, weight: .semibold)
+        setCopiedDetailsVisible(false)
+        setElapsedVisible(true)
+        elapsedField?.stringValue = HUDRecordingElapsed.label(seconds: 0)
         setLevelMeterVisible(true)
         levelMeterView?.level = 0
-        if showEnabled() {
-            resizeAndPositionPanel(for: "Recording…")
-        }
+        present(dismissAfter: nil)
     }
 
     func updateRecordingLevel(_ level: Float) {
@@ -46,33 +59,66 @@ final class TransientHUDService: HUDService {
 
     func updateRecordingCaption(_ message: String) {
         guard isShowingRecording, showEnabled() else { return }
-        messageField?.stringValue = message
-        resizeAndPositionPanel(for: message)
+        titleField?.stringValue = message
+        present(dismissAfter: nil)
+    }
+
+    func updateRecordingElapsed(_ seconds: TimeInterval) {
+        guard isShowingRecording, showEnabled() else { return }
+        elapsedField?.stringValue = HUDRecordingElapsed.label(seconds: seconds)
     }
 
     func showProcessing(_ message: String) {
         isShowingRecording = false
+        applyChrome(iconSystemName: "arrow.triangle.2.circlepath", iconTintColor: nil)
+        titleField?.stringValue = message
+        titleField?.textColor = .secondaryLabelColor
+        titleField?.font = .systemFont(ofSize: 13, weight: .semibold)
+        setCopiedDetailsVisible(false)
+        setElapsedVisible(false)
         setLevelMeterVisible(false)
-        show(message: message, iconSystemName: "arrow.triangle.2.circlepath", iconTintColor: nil, dismissAfter: nil)
+        present(dismissAfter: nil)
     }
 
-    func showCopied() {
+    func showCopied(snippet: String) {
         isShowingRecording = false
-        setLevelMeterVisible(false)
         playSoundIfEnabled(named: NSSound.Name("Glass"))
-        show(message: "Copied", iconSystemName: "checkmark.circle.fill", iconTintColor: .systemGreen, dismissAfter: 1.0)
+        applyChrome(iconSystemName: "doc.on.clipboard", iconTintColor: .systemGreen)
+
+        titleField?.stringValue = HUDCopiedSnippet.statusTitle
+        titleField?.textColor = .systemGreen
+        titleField?.font = .systemFont(ofSize: 13, weight: .semibold)
+
+        let quoted = HUDCopiedSnippet.quotedSnippet(from: snippet)
+        detailField?.stringValue = quoted
+        detailField?.isHidden = quoted.isEmpty
+        hintField?.stringValue = HUDCopiedSnippet.pasteHint
+        hintField?.isHidden = false
+        hintField?.textColor = .tertiaryLabelColor
+
+        setElapsedVisible(false)
+        setLevelMeterVisible(false)
+        present(dismissAfter: 2.2)
     }
 
     func showError(_ message: String) {
         isShowingRecording = false
-        setLevelMeterVisible(false)
         playSoundIfEnabled(named: NSSound.Name("Basso"))
-        show(message: message, iconSystemName: "exclamationmark.circle.fill", iconTintColor: .systemRed, dismissAfter: 2.5)
+        applyChrome(iconSystemName: "exclamationmark.circle.fill", iconTintColor: .systemRed)
+        titleField?.stringValue = message
+        titleField?.textColor = .systemRed
+        titleField?.font = .systemFont(ofSize: 13, weight: .semibold)
+        setCopiedDetailsVisible(false)
+        setElapsedVisible(false)
+        setLevelMeterVisible(false)
+        present(dismissAfter: 2.5)
     }
 
     func hide() {
         isShowingRecording = false
         setLevelMeterVisible(false)
+        setElapsedVisible(false)
+        setCopiedDetailsVisible(false)
         dismissWorkItem?.cancel()
         dismissWorkItem = nil
         panel?.orderOut(nil)
@@ -81,6 +127,11 @@ final class TransientHUDService: HUDService {
     private func playSoundIfEnabled(named name: NSSound.Name) {
         guard playSoundsEnabled() else { return }
         NSSound(named: name)?.play()
+    }
+
+    private static func italicSystemFont(ofSize size: CGFloat) -> NSFont {
+        let base = NSFont.systemFont(ofSize: size, weight: .regular)
+        return NSFontManager.shared.convert(base, toHaveTrait: .italicFontMask)
     }
 
     private func ensurePanel() {
@@ -119,15 +170,26 @@ final class TransientHUDService: HUDService {
         iconView.contentTintColor = NSColor.secondaryLabelColor
         iconView.image = nil
 
-        let label = NSTextField(labelWithString: "")
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.alignment = .left
-        label.font = .systemFont(ofSize: 13, weight: .semibold)
-        label.textColor = NSColor.secondaryLabelColor
-        label.lineBreakMode = .byTruncatingTail
-        label.maximumNumberOfLines = 2
-        label.backgroundColor = .clear
-        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        let title = Self.makeLabel(font: .systemFont(ofSize: 13, weight: .semibold), color: .secondaryLabelColor, lines: 2)
+        let detail = Self.makeLabel(font: Self.italicSystemFont(ofSize: 12), color: .labelColor, lines: 1)
+        detail.isHidden = true
+        let hint = Self.makeLabel(font: .systemFont(ofSize: 11, weight: .medium), color: .tertiaryLabelColor, lines: 1)
+        hint.isHidden = true
+
+        let stack = NSStackView(views: [title, detail, hint])
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        stack.spacing = 1
+        stack.setHuggingPriority(.defaultHigh, for: .vertical)
+
+        let elapsed = Self.makeLabel(
+            font: .monospacedDigitSystemFont(ofSize: 11, weight: .medium),
+            color: .secondaryLabelColor,
+            lines: 1
+        )
+        elapsed.alignment = .right
+        elapsed.isHidden = true
 
         let meter = RecordingLevelMeterView(frame: .zero)
         meter.translatesAutoresizingMaskIntoConstraints = false
@@ -137,11 +199,14 @@ final class TransientHUDService: HUDService {
             content.subviews.forEach { $0.removeFromSuperview() }
             content.addSubview(effectView)
             content.addSubview(iconView)
-            content.addSubview(label)
+            content.addSubview(stack)
+            content.addSubview(elapsed)
             content.addSubview(meter)
 
             let meterWidthConstraint = meter.widthAnchor.constraint(equalToConstant: 0)
-            let spacingConstraint = label.trailingAnchor.constraint(equalTo: meter.leadingAnchor, constant: 0)
+            let elapsedWidthConstraint = elapsed.widthAnchor.constraint(equalToConstant: 0)
+            let stackElapsedSpacing = stack.trailingAnchor.constraint(equalTo: elapsed.leadingAnchor, constant: 0)
+            let elapsedMeterSpacing = elapsed.trailingAnchor.constraint(equalTo: meter.leadingAnchor, constant: 0)
 
             NSLayoutConstraint.activate([
                 iconView.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: horizontalPadding),
@@ -149,11 +214,15 @@ final class TransientHUDService: HUDService {
                 iconView.widthAnchor.constraint(equalToConstant: iconSize),
                 iconView.heightAnchor.constraint(equalToConstant: iconSize),
 
-                label.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: iconTextSpacing),
-                spacingConstraint,
-                label.centerYAnchor.constraint(equalTo: content.centerYAnchor),
-                label.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 10),
-                label.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -10),
+                stack.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: iconTextSpacing),
+                stackElapsedSpacing,
+                stack.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+                stack.topAnchor.constraint(greaterThanOrEqualTo: content.topAnchor, constant: 8),
+                stack.bottomAnchor.constraint(lessThanOrEqualTo: content.bottomAnchor, constant: -8),
+
+                elapsed.centerYAnchor.constraint(equalTo: content.centerYAnchor),
+                elapsedWidthConstraint,
+                elapsedMeterSpacing,
 
                 meter.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -horizontalPadding),
                 meter.centerYAnchor.constraint(equalTo: content.centerYAnchor),
@@ -162,44 +231,77 @@ final class TransientHUDService: HUDService {
             ])
 
             self.levelMeterWidthConstraint = meterWidthConstraint
-            self.textMeterSpacingConstraint = spacingConstraint
+            self.elapsedWidthConstraint = elapsedWidthConstraint
+            self.stackElapsedSpacingConstraint = stackElapsedSpacing
+            self.elapsedMeterSpacingConstraint = elapsedMeterSpacing
         }
 
         panel = p
         self.iconView = iconView
-        messageField = label
+        titleField = title
+        detailField = detail
+        hintField = hint
+        elapsedField = elapsed
+        textStack = stack
         levelMeterView = meter
+    }
+
+    private static func makeLabel(font: NSFont, color: NSColor, lines: Int) -> NSTextField {
+        let label = NSTextField(labelWithString: "")
+        label.translatesAutoresizingMaskIntoConstraints = false
+        label.alignment = .left
+        label.font = font
+        label.textColor = color
+        label.usesSingleLineMode = lines == 1
+        label.lineBreakMode = .byTruncatingTail
+        label.maximumNumberOfLines = lines
+        label.cell?.wraps = lines > 1
+        label.backgroundColor = .clear
+        label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        return label
+    }
+
+    private func applyChrome(iconSystemName: String?, iconTintColor: NSColor?) {
+        ensurePanel()
+        if let iconSystemName {
+            iconView?.image = NSImage(systemSymbolName: iconSystemName, accessibilityDescription: nil)
+            iconView?.contentTintColor = iconTintColor ?? .secondaryLabelColor
+        } else {
+            iconView?.image = nil
+        }
+    }
+
+    private func setCopiedDetailsVisible(_ visible: Bool) {
+        detailField?.isHidden = !visible
+        hintField?.isHidden = !visible
+        if !visible {
+            detailField?.stringValue = ""
+            hintField?.stringValue = ""
+        }
+    }
+
+    private func setElapsedVisible(_ visible: Bool) {
+        elapsedField?.isHidden = !visible
+        elapsedWidthConstraint?.constant = visible ? elapsedWidth : 0
+        stackElapsedSpacingConstraint?.constant = visible ? -accessorySpacing : 0
+        if !visible {
+            elapsedField?.stringValue = ""
+        }
     }
 
     private func setLevelMeterVisible(_ visible: Bool) {
         levelMeterView?.isHidden = !visible
         levelMeterWidthConstraint?.constant = visible ? meterWidth : 0
-        textMeterSpacingConstraint?.constant = visible ? -textMeterSpacing : 0
+        elapsedMeterSpacingConstraint?.constant = visible ? -textMeterSpacing : 0
         if !visible {
             levelMeterView?.level = 0
         }
     }
 
-    private func show(message: String, iconSystemName: String?, iconTintColor: NSColor?, dismissAfter: Double?) {
+    private func present(dismissAfter: Double?) {
         guard showEnabled() else { return }
-
         ensurePanel()
-        messageField?.stringValue = message
-        messageField?.textColor = iconTintColor ?? .secondaryLabelColor
-
-        if let iconSystemName {
-            iconView?.image = NSImage(systemSymbolName: iconSystemName, accessibilityDescription: nil)
-            if let iconTintColor {
-                iconView?.contentTintColor = iconTintColor
-            } else {
-                iconView?.contentTintColor = .secondaryLabelColor
-            }
-        } else {
-            iconView?.image = nil
-        }
-
-        resizeAndPositionPanel(for: message)
-
+        resizeAndPositionPanel()
         panel?.orderFrontRegardless()
 
         dismissWorkItem?.cancel()
@@ -215,26 +317,54 @@ final class TransientHUDService: HUDService {
         }
     }
 
-    private func resizeAndPositionPanel(for message: String) {
+    private func resizeAndPositionPanel() {
         guard let panel, let screen = preferredScreen() else { return }
 
         let visible = screen.visibleFrame
-        let maxWidth = max(minWidth, min(420, visible.width - (screenPadding * 2)))
+        let isCopied = hintField?.isHidden == false
+        let floorWidth = isCopied ? copiedMinWidth : minWidth
+        let maxWidth = max(floorWidth, min(420, visible.width - (screenPadding * 2)))
+
+        let elapsedSpace = (elapsedField?.isHidden == false) ? (accessorySpacing + elapsedWidth) : 0
         let meterSpace = (levelMeterView?.isHidden == false) ? (textMeterSpacing + meterWidth) : 0
+        let textMaxWidth = maxWidth - horizontalPadding * 2 - iconSize - iconTextSpacing - elapsedSpace - meterSpace
 
-        let font = messageField?.font ?? .systemFont(ofSize: 13, weight: .semibold)
-        let textMaxWidth = maxWidth - horizontalPadding * 2 - iconSize - iconTextSpacing - meterSpace
-        let textRect = (message as NSString).boundingRect(
-            with: NSSize(width: textMaxWidth, height: 80),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font]
+        titleField?.preferredMaxLayoutWidth = textMaxWidth
+        detailField?.preferredMaxLayoutWidth = textMaxWidth
+        hintField?.preferredMaxLayoutWidth = textMaxWidth
+
+        let title = titleField?.stringValue ?? ""
+        let detail = detailField?.isHidden == false ? (detailField?.stringValue ?? "") : ""
+        let hint = hintField?.isHidden == false ? (hintField?.stringValue ?? "") : ""
+
+        let titleFont = titleField?.font ?? .systemFont(ofSize: 13, weight: .semibold)
+        let detailFont = detailField?.font ?? Self.italicSystemFont(ofSize: 12)
+        let hintFont = hintField?.font ?? .systemFont(ofSize: 11, weight: .medium)
+
+        func width(of string: String, font: NSFont) -> CGFloat {
+            guard !string.isEmpty else { return 0 }
+            return ceil((string as NSString).size(withAttributes: [.font: font]).width)
+        }
+
+        let textWidth = max(
+            width(of: title, font: titleFont),
+            width(of: detail, font: detailFont),
+            width(of: hint, font: hintFont)
         )
+        let cappedTextWidth = min(textMaxWidth, textWidth)
 
-        let contentWidth = ceil(textRect.width) + horizontalPadding * 2 + iconSize + iconTextSpacing + meterSpace
-        let width = min(maxWidth, max(minWidth, contentWidth))
-        let height: CGFloat = textRect.height > 22 ? 58 : 46
+        let contentWidth = cappedTextWidth + horizontalPadding * 2 + iconSize + iconTextSpacing + elapsedSpace + meterSpace
+        let width = min(maxWidth, max(floorWidth, contentWidth))
 
-        // Top-center keeps long toasts fully on-screen (top-right was clipping).
+        var lines = 1
+        if !detail.isEmpty { lines += 1 }
+        if !hint.isEmpty { lines += 1 }
+        let height: CGFloat = switch lines {
+        case 1: 46
+        case 2: 64
+        default: 80
+        }
+
         let x = visible.midX - width / 2
         let y = visible.maxY - height - 8 - screenPadding
         let clampedX = min(max(x, visible.minX + screenPadding), visible.maxX - width - screenPadding)

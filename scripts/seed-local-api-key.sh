@@ -10,9 +10,15 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+DEFAULT_SECRETS_KEY="${HOME}/Projects/.secrets/clipdictate-openai.txt"
 REPO_SECRET="$ROOT/Secrets/openai_api_key.txt"
 SUPPORT="${HOME}/Library/Application Support/ClipDictate"
 APP_SUPPORT_SEED="${SUPPORT}/local-dev-openai-api-key"
+
+# Prefer canonical store when repo secret is absent (symlink or missing file).
+if [[ ! -f "${REPO_SECRET}" && -f "${DEFAULT_SECRETS_KEY}" ]]; then
+  REPO_SECRET="${DEFAULT_SECRETS_KEY}"
+fi
 
 mkdir -p "$ROOT/Secrets" "$SUPPORT"
 chmod 700 "$SUPPORT" 2>/dev/null || true

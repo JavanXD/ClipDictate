@@ -11,14 +11,16 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11):** Defaults: push-to-talk **Globe / Fn (hold)**; recording max **2 min** with soft warn + **3…2…1** HUD countdown before auto-release. Local **Usage** estimates in Settings. Workflow unit tests + HTTP retry tests; shortcut changes blocked while busy; usage ledger writes only after non-empty clipboard result. Typical install path: `~/Applications/ClipDictate.app`.
-- **Next:** Optional manual: Usage panel after one dictation; 2-min hold countdown smoke; reboot after Launch at login. Tag `v0.1.11` for DMG when ready (`git tag v0.1.11 && git push origin v0.1.11`).
+- **Current (0.1.11 + unreleased):** Copied HUD is a clipboard toast (quoted snippet + Paste with ⌘V); recording HUD shows elapsed time. Globe / Fn hold; 2 min max with countdown. Typical install: `~/Applications/ClipDictate.app`.
+- **Next:** Optional manual only: Copied HUD snippet + paste hint UX; recording timer while holding; Usage panel after dictation; 2-min countdown; **reboot** after Launch at login.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (70 tests) *(verified: 2026-09-01)*
+  - Verify PASS (88 tests) *(verified: 2026-09-01, this batch)*
+  - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
-  - Installed `~/Applications/ClipDictate.app` (0.1.11) via `./scripts/dev-loop.sh --runtime` *(2026-09-01)*
-  - `VERIFY_RUNTIME=1` PASS — menu-bar status item visible, app kept running *(verified: VERIFY_RUNTIME=1 2026-09-01, menu bar visible)*
+  - Installed `~/Applications/ClipDictate.app` via `./scripts/dev-loop.sh --runtime` *(2026-09-01)*
+  - `VERIFY_RUNTIME=1` PASS — menu-bar status item visible *(verified: 2026-09-01)*
   - Agent tooling: `AGENTS.md`, `scripts/agent-smoke.sh`, skill `globe-fn-setup` *(2026-09-01)*
+  - HistoryStore + cleanup/teardown workflow unit tests *(this batch)*
 
 ---
 
@@ -41,8 +43,8 @@ Run `./scripts/agent-smoke.sh` for automated checks + this checklist.
 - [x] Hold → speak → release → Copied → paste *(manual: user confirmed working 2026-09-01)*
 - [x] Short tap → “Recording too short” → Ready *(unit: `AppModelWorkflowTests.testShortTapRecordingTooShortGoesToError`; optional manual)*
 - [x] Missing/invalid key → clear error → idle *(unit: `testMissingAPIKeyPreflightGoesToError`, `AppErrorTests`; optional manual invalid key)*
-- [ ] Cleanup on/off behaves as expected
-- [ ] Quit mid-transcribe → relaunch idle
+- [x] Cleanup on/off behaves as expected *(unit: `AppModelWorkflowTests.testCleanupDisabledSkipsCleanupAndCopiesRaw`, `testCleanupEnabledRunsCleanupAndCopiesCleanedText`; optional manual)*
+- [x] Quit mid-transcribe → relaunch idle *(unit: `testTeardownDuringTranscribingAbortsAndReturnsIdle`, `testFreshModelStartsIdle`; relaunch idle = fresh `AppModel` starts `.idle`; optional manual Quit during transcribe)*
 
 ---
 
