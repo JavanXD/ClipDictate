@@ -11,10 +11,12 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 3. Optional local API key:
 
 ```bash
-${EDITOR:-nano} ~/Projects/.secrets/clipdictate-openai.txt   # paste sk-...
+cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
+${EDITOR:-nano} Secrets/openai_api_key.txt   # paste sk-...
 ./scripts/seed-local-api-key.sh
-# or: cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 ```
+
+Or paste your key in Settings after install. *(Maintainer optional: `~/Projects/.secrets/clipdictate-openai.txt` — see [AGENTS.md](AGENTS.md).)*
 
 4. Verify:
 

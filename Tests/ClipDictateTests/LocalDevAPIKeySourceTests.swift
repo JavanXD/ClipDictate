@@ -17,20 +17,20 @@ final class LocalDevAPIKeySourceTests: XCTestCase {
         XCTAssertNil(LocalDevAPIKeySource.extractKey(from: "   "))
     }
 
-    func testCanonicalSecretsPathUnderProjectsDotSecrets() {
-        let url = LocalDevAPIKeySource.canonicalSecretsFileURL
+    func testMaintainerSecretsPathUnderProjectsDotSecrets() {
+        let url = LocalDevAPIKeySource.maintainerSecretsFileURL
         XCTAssertTrue(url.path.hasSuffix("/Projects/.secrets/clipdictate-openai.txt"))
     }
 
-    func testCandidateURLsListCanonicalBeforeRepoRelative() {
+    func testCandidateURLsListRepoRelativeBeforeMaintainerSecrets() {
         let urls = LocalDevAPIKeySource.candidateFileURLs
-        let canonical = LocalDevAPIKeySource.canonicalSecretsFileURL.standardizedFileURL.path
-        guard let canonicalIndex = urls.firstIndex(where: { $0.standardizedFileURL.path == canonical }) else {
-            return XCTFail("canonical secrets path missing from candidates")
+        let maintainer = LocalDevAPIKeySource.maintainerSecretsFileURL.standardizedFileURL.path
+        guard let maintainerIndex = urls.firstIndex(where: { $0.standardizedFileURL.path == maintainer }) else {
+            return XCTFail("maintainer secrets path missing from candidates")
         }
         let repoSuffix = LocalDevAPIKeySource.repoRelativeSecretPath
         if let repoIndex = urls.firstIndex(where: { $0.path.hasSuffix(repoSuffix) }) {
-            XCTAssertLessThan(canonicalIndex, repoIndex)
+            XCTAssertLessThan(repoIndex, maintainerIndex)
         }
     }
 }

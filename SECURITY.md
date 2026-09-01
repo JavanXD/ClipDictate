@@ -21,9 +21,9 @@ Include:
 
 Never commit:
 
-- `~/Projects/.secrets/clipdictate-openai.txt` (canonical OpenAI key)
-- `Secrets/openai_api_key.txt` (symlink or gitignored copy)
+- `Secrets/openai_api_key.txt` (gitignored copy or symlink)
 - `Secrets/codesign-identity.txt`
+- `~/Projects/.secrets/` or other out-of-repo key files
 - `.env` files
 - Real OpenAI API keys anywhere in the tree
 

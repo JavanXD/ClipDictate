@@ -40,8 +40,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Do not call setActivationPolicy(.regular) later — it can hide status items.
         forceAccessoryPolicy()
 
-        // Personal local-dev: seed OpenAI from ~/Projects/.secrets/clipdictate-openai.txt
-        // (or repo symlink / App Support) so switching providers keeps the daily-driver key.
+        // Local-dev: seed OpenAI from Secrets/openai_api_key.txt (or App Support) when present.
         _ = LocalDevAPIKeySource.seedIntoSecureStoreIfNeeded(
             reference: SpeechProvider.openai.apiKeyReference
         )

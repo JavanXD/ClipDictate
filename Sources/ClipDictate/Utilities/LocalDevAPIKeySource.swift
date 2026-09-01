@@ -1,9 +1,9 @@
 import Foundation
 
-/// Personal local-dev OpenAI key file (outside git).
+/// Local-dev OpenAI key files (outside git / encrypted store).
 ///
-/// Canonical store: `~/Projects/.secrets/clipdictate-openai.txt` (mode `600`).
-/// Optional repo symlink: `Secrets/openai_api_key.txt` → canonical (see `Secrets/README.md`).
+/// Standard clone path: `Secrets/openai_api_key.txt` (from `Secrets/openai_api_key.txt.example`).
+/// Optional maintainer fallback: `~/Projects/.secrets/clipdictate-openai.txt` (see `AGENTS.md`).
 ///
 /// Resolution order (see also `APIKeyResolver`):
 /// 1. `CLIPDICTATE_OPENAI_API_KEY` env (OpenAI slot only)
@@ -13,16 +13,19 @@ import Foundation
 /// On launch, `seedIntoSecureStoreIfNeeded` copies the first readable local-dev key
 /// into SecureSecretStore so Settings shows “saved” and reinstalls keep working.
 enum LocalDevAPIKeySource {
-    static let canonicalSecretsFileName = "clipdictate-openai.txt"
+    static let maintainerSecretsFileName = "clipdictate-openai.txt"
     static let repoRelativeSecretPath = "Secrets/openai_api_key.txt"
 
-    /// `~/Projects/.secrets/clipdictate-openai.txt`
-    static var canonicalSecretsFileURL: URL {
+    /// Maintainer-only optional store: `~/Projects/.secrets/clipdictate-openai.txt`
+    static var maintainerSecretsFileURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Projects", isDirectory: true)
             .appendingPathComponent(".secrets", isDirectory: true)
-            .appendingPathComponent(canonicalSecretsFileName, isDirectory: false)
+            .appendingPathComponent(maintainerSecretsFileName, isDirectory: false)
     }
+
+    /// Back-compat alias for tests and maintainer tooling.
+    static var canonicalSecretsFileURL: URL { maintainerSecretsFileURL }
 
     static var candidateFileURLs: [URL] {
         var urls: [URL] = []
@@ -41,8 +44,6 @@ enum LocalDevAPIKeySource {
             append(URL(fileURLWithPath: envPath, isDirectory: false))
         }
 
-        append(canonicalSecretsFileURL)
-
         for root in repoRootCandidates() {
             append(root.appendingPathComponent(repoRelativeSecretPath, isDirectory: false))
         }
@@ -54,6 +55,8 @@ enum LocalDevAPIKeySource {
                     .appendingPathComponent("local-dev-openai-api-key", isDirectory: false)
             )
         }
+
+        append(maintainerSecretsFileURL)
 
         return urls
     }

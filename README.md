@@ -95,13 +95,12 @@ Then:
 git clone https://github.com/JavanXD/ClipDictate.git
 cd ClipDictate
 
-# Option A (recommended): canonical secrets file outside the repo
-${EDITOR:-nano} ~/Projects/.secrets/clipdictate-openai.txt   # paste sk-...
+# Option A (recommended): repo-local key file (gitignored)
+cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
+${EDITOR:-nano} Secrets/openai_api_key.txt   # paste sk-...
 ./scripts/seed-local-api-key.sh
 
-# Option B: repo-local copy (gitignored)
-cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
-# paste sk-... then ./scripts/seed-local-api-key.sh
+# Option B: paste your key in Settings after install (no file needed)
 
 ./scripts/verify.sh
 ./scripts/install-local.sh
@@ -157,7 +156,7 @@ Hold shortcut → record → release → transcribe (OpenAI by default)
 - Audio is sent only when you dictate.  
 - Transcription / cleanup use the **provider you selected** (OpenAI by default, or Groq / a custom server). Custom uses one `http://` or `https://` address for transcribe; optional cleanup uses the same base URL when the server supports chat completions.  
 - Non-secret settings live in `UserDefaults`.  
-- API keys: encrypted local store, **one slot per provider**. OpenAI dev key: **`~/Projects/.secrets/clipdictate-openai.txt`** (optional repo symlink).  
+- API keys: encrypted local store, **one slot per provider**. For local builds, copy `Secrets/openai_api_key.txt.example` → `Secrets/openai_api_key.txt` (gitignored) or paste in Settings.  
 - Clipboard writes only after a successful final result.  
 - Transcript content is not logged by default.
 
