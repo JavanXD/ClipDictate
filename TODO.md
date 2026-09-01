@@ -15,10 +15,7 @@ Single living checklist. Order = priority.
 - **Next:** Optional manual only: Copied HUD snippet + paste hint UX; recording timer while holding; Usage panel after dictation; 2-min countdown; **reboot** after Launch at login.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
   - Verify PASS (88 tests) *(verified: 2026-09-01, this batch)*
-  - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
-  - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
-  - Installed `~/Applications/ClipDictate.app` via `./scripts/dev-loop.sh --runtime` *(2026-09-01)*
-  - `VERIFY_RUNTIME=1` PASS — menu-bar status item visible *(verified: 2026-09-01)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch)*
   - Agent tooling: `AGENTS.md`, `scripts/agent-smoke.sh`, skill `globe-fn-setup` *(2026-09-01)*
   - HistoryStore + cleanup/teardown workflow unit tests *(this batch)*
 
