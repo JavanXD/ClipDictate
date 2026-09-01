@@ -7,12 +7,18 @@ struct HotkeyShortcut: Equatable {
     enum Preset: String, Codable, CaseIterable {
         case controlSpaceHold = "control+space (hold)"
         case optionSpaceHold = "option+space (hold)"
+        case globeFnHold = "globe+fn (hold)"
     }
+
+    /// `kVK_Function` — Globe / Fn on modern Mac keyboards.
+    static let functionKeyCode: CGKeyCode = 63
 
     let keyCode: CGKeyCode
     let modifiers: CGEventFlags
 
     static let holdSuffix = "(hold)"
+
+    var isFunctionKey: Bool { keyCode == Self.functionKeyCode }
 
     /// Encodes shortcut to a setting string so we can restore it later.
     /// Format: `kc:<keyCode>;m:<modMask> (hold)`
@@ -28,6 +34,9 @@ struct HotkeyShortcut: Equatable {
             return .init(keyCode: space, modifiers: .maskControl)
         case .optionSpaceHold:
             return .init(keyCode: space, modifiers: .maskAlternate)
+        case .globeFnHold:
+            // Globe/Fn is a modifier-only key; no Control/Option/Command/Shift required.
+            return .init(keyCode: Self.functionKeyCode, modifiers: [])
         }
     }
 
@@ -51,6 +60,10 @@ struct HotkeyShortcut: Equatable {
 
     /// Best-effort user-friendly label.
     func userLabel() -> String {
+        if isFunctionKey {
+            return "Globe / Fn \(Self.holdSuffix)"
+        }
+
         let modsText: String = {
             var parts: [String] = []
             if modifiers.contains(.maskControl) { parts.append("Control") }
@@ -72,14 +85,21 @@ struct HotkeyShortcut: Equatable {
     }
 
     /// Whether this shortcut is missing modifiers (likely to conflict with typing).
+    /// Globe/Fn is valid alone because it is not a typing key.
     var isValidForGlobalCapture: Bool {
-        !modifiers.isEmpty && keyCode != 53 // Escape alone is reserved for cancel
+        if keyCode == 53 { return false } // Escape alone is reserved for cancel
+        if isFunctionKey { return true }
+        return !modifiers.isEmpty
     }
 
     /// Warning if the shortcut overlaps common macOS / launcher shortcuts.
     func conflictWarning() -> String? {
         guard isValidForGlobalCapture else {
             return "Add at least one modifier (Control, Option, Command, or Shift)."
+        }
+
+        if isFunctionKey {
+            return "macOS may also use Globe / Fn for Input Source, Emoji, or Dictation. In System Settings → Keyboard, set “Press Globe key to” to Do Nothing. Also disable the system Dictation shortcut if it steals the key."
         }
 
         let space: CGKeyCode = 49

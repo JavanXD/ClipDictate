@@ -9,13 +9,18 @@ final class OpenAITranscriptionClient {
             self.session = session
         } else {
             let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 60
-            config.timeoutIntervalForResource = 120
+            config.timeoutIntervalForRequest = 90
+            config.timeoutIntervalForResource = 180
             self.session = URLSession(configuration: config)
         }
     }
 
-    func transcribe(audioURL: URL, job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
+    struct TranscriptionOutcome {
+        var job: TranscriptJob
+        var usage: RecordedAPIUsage
+    }
+
+    func transcribe(audioURL: URL, job: TranscriptJob, settings: AppSettings) async throws -> TranscriptionOutcome {
         let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
         try Self.validateAudioFileForUpload(audioURL)
 
@@ -82,7 +87,20 @@ final class OpenAITranscriptionClient {
         }
 
         struct Response: Decodable {
+            struct Usage: Decodable {
+                let type: String?
+                let input_tokens: Int?
+                let output_tokens: Int?
+                let input_token_details: InputTokenDetails?
+
+                struct InputTokenDetails: Decodable {
+                    let audio_tokens: Int?
+                    let text_tokens: Int?
+                }
+            }
+
             let text: String
+            let usage: Usage?
         }
 
         let decoded: Response
@@ -103,7 +121,28 @@ final class OpenAITranscriptionClient {
         updated.rawTranscript = rawText
         updated.status = .postProcessing
         updated.errorMessage = nil
-        return updated
+
+        let audioSeconds = max(0, job.audioDuration ?? 0)
+        let promptTokens = decoded.usage?.input_tokens
+        let completionTokens = decoded.usage?.output_tokens
+        let estimate = OpenAIUsagePricing.estimateTranscriptionCostUSD(
+            model: model,
+            audioSeconds: audioSeconds,
+            promptTokens: promptTokens,
+            completionTokens: completionTokens
+        )
+
+        let usage = RecordedAPIUsage(
+            kind: .transcription,
+            model: model,
+            audioSeconds: audioSeconds > 0 ? audioSeconds : nil,
+            promptTokens: promptTokens,
+            completionTokens: completionTokens,
+            estimatedCostUSD: estimate.usd,
+            costSource: estimate.source
+        )
+
+        return TranscriptionOutcome(job: updated, usage: usage)
     }
 
     private static func mimeType(for url: URL) -> String {
@@ -141,11 +180,17 @@ final class OpenAITranscriptionClient {
         return body
     }
 
-    private static func validateAudioFileForUpload(_ url: URL) throws {
+    static func validateAudioFileForUpload(_ url: URL) throws {
         let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
         let byteSize = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
-        guard byteSize >= 1024 else {
-            throw AppError.recordingTooShort
+        if let error = uploadError(forByteSize: byteSize) {
+            throw error
         }
+    }
+
+    static func uploadError(forByteSize byteSize: Int64) -> AppError? {
+        if byteSize < 1024 { return .recordingTooShort }
+        if byteSize > RecordingLimits.maxUploadBytes { return .recordingTooLong }
+        return nil
     }
 }

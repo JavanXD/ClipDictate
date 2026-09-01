@@ -28,10 +28,23 @@ struct ShortcutCaptureView: NSViewRepresentable {
 
         override var acceptsFirstResponder: Bool { true }
 
+        override func flagsChanged(with event: NSEvent) {
+            // Globe/Fn does not send keyDown; capture it on the press flagsChanged.
+            guard event.keyCode == HotkeyShortcut.functionKeyCode else { return }
+            guard event.modifierFlags.contains(.function) else { return }
+            finishCapture(HotkeyShortcut(keyCode: HotkeyShortcut.functionKeyCode, modifiers: []))
+        }
+
         override func keyDown(with event: NSEvent) {
             // Escape cancels shortcut capture.
             if event.keyCode == 53 {
                 onCancel?()
+                return
+            }
+
+            // Globe/Fn may theoretically arrive as keyDown on some hardware.
+            if event.keyCode == HotkeyShortcut.functionKeyCode {
+                finishCapture(HotkeyShortcut(keyCode: HotkeyShortcut.functionKeyCode, modifiers: []))
                 return
             }
 
@@ -51,7 +64,10 @@ struct ShortcutCaptureView: NSViewRepresentable {
             if flags.contains(.shift) { cgMods.insert(.maskShift) }
             if flags.contains(.command) { cgMods.insert(.maskCommand) }
 
-            let shortcut = HotkeyShortcut(keyCode: keyCode, modifiers: cgMods)
+            finishCapture(HotkeyShortcut(keyCode: keyCode, modifiers: cgMods))
+        }
+
+        private func finishCapture(_ shortcut: HotkeyShortcut) {
             guard shortcut.isValidForGlobalCapture else {
                 // Keep capturing until a usable combo is pressed (or Esc cancels).
                 return

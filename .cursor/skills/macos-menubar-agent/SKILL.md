@@ -31,7 +31,7 @@ Do **not** reintroduce competing `MenuBarExtra` + `NSStatusItem` without a clear
    Use text **“ Dictate”** (or similar) + SF Symbol. Crowded / Tahoe bars hide tiny icons.
 
 3. **Omit `NSStatusItem.autosaveName`**  
-   Unnamed items land in Control Center `NSStatusItem Visible Item-N` slots. On this Mac those were all `0` (hidden overflow, AX frame `0×0`). Use stable name `ClipDictate` and force `isVisible = true` + `NSStatusItem Visible ClipDictate = true` each launch.
+   Unnamed items land in Control Center `NSStatusItem Visible Item-N` slots. Those are often `0` (hidden overflow, AX frame `0×0`). Use stable name `ClipDictate` and force `isVisible = true` + `NSStatusItem Visible ClipDictate = true` each launch.
 
 4. **Quit when the last window closes**  
    `applicationShouldTerminateAfterLastWindowClosed` must return **`false`** or closing Settings kills the mic.

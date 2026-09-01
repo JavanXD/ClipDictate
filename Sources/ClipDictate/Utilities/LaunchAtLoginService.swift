@@ -17,7 +17,7 @@ enum LaunchAtLoginService {
         case .requiresApproval:
             return "Needs approval in System Settings → General → Login Items"
         case .notFound:
-            return "Unavailable (run from a .app bundle)"
+            return "Unavailable — open the installed ClipDictate.app"
         @unknown default:
             return "Unknown"
         }

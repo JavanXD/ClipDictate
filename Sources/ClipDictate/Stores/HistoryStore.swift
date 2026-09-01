@@ -8,10 +8,14 @@ final class HistoryStore: ObservableObject {
 
     @Published private(set) var jobs: [TranscriptJob] = []
 
-    init() {
-        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = appSupport.appendingPathComponent("ClipDictate", isDirectory: true)
-        self.fileURL = dir.appendingPathComponent("history.json", isDirectory: false)
+    init(fileURL: URL? = nil) {
+        if let fileURL {
+            self.fileURL = fileURL
+        } else {
+            let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            let dir = appSupport.appendingPathComponent("ClipDictate", isDirectory: true)
+            self.fileURL = dir.appendingPathComponent("history.json", isDirectory: false)
+        }
 
         load()
     }

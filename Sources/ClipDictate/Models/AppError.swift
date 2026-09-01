@@ -13,6 +13,7 @@ enum AppError: Error {
     case transcriptionFailed(message: String)
     case cleanupFailed(message: String)
     case recordingTooShort
+    case recordingTooLong
     case inputMonitoringDenied
     case hotkeySetupFailed(message: String)
     case unknown(underlying: Error)
@@ -33,6 +34,8 @@ enum AppError: Error {
             return "No transcript captured".loc
         case .recordingTooShort:
             return "Recording too short".loc
+        case .recordingTooLong:
+            return "This recording is too long for OpenAI’s 25 MB upload limit. Try a shorter take.".loc
         case .networkFailure:
             return "Network error. Check your connection and try again.".loc
         case .inputMonitoringDenied:
@@ -65,6 +68,8 @@ enum AppError: Error {
             return "No transcript captured".loc
         case .recordingTooShort:
             return "Recording too short".loc
+        case .recordingTooLong:
+            return "Recording too long".loc
         case .networkFailure:
             return "Network error".loc
         case .inputMonitoringDenied:
@@ -92,6 +97,7 @@ enum AppError: Error {
         case .transcriptionFailed: return "transcription_failed"
         case .cleanupFailed: return "cleanup_failed"
         case .recordingTooShort: return "recording_too_short"
+        case .recordingTooLong: return "recording_too_long"
         case .inputMonitoringDenied: return "input_monitoring_denied"
         case .hotkeySetupFailed: return "hotkey_setup_failed"
         case .unknown: return "unknown"

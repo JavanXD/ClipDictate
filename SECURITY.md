@@ -2,17 +2,17 @@
 
 ## Supported versions
 
-ClipDictate is under active development. Please report issues against the latest `main` commit.
+ClipDictate is under active development. Please report issues against the latest `main` commit (or the newest GitHub Release).
 
 ## Reporting a vulnerability
 
-Please **do not** open a public GitHub issue for security-sensitive reports (credential leaks, privilege issues, unexpected network exfiltration, etc.).
+Please **do not** open a public GitHub issue for security-sensitive reports (credential leaks, privilege issues, unexpected network exfiltration, and similar).
 
-Email the maintainer via the address on the GitHub profile, or open a **private** security advisory on the repository if enabled.
+Prefer a **private GitHub security advisory** on this repository. If that is unavailable, contact the maintainer via the email on the GitHub profile.
 
 Include:
 
-- ClipDictate version / commit
+- ClipDictate version or commit
 - macOS version
 - Steps to reproduce
 - Impact assessment

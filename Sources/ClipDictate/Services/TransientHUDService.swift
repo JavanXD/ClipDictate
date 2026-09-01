@@ -44,6 +44,12 @@ final class TransientHUDService: HUDService {
         levelMeterView?.level = max(0, min(1, level))
     }
 
+    func updateRecordingCaption(_ message: String) {
+        guard isShowingRecording, showEnabled() else { return }
+        messageField?.stringValue = message
+        resizeAndPositionPanel(for: message)
+    }
+
     func showProcessing(_ message: String) {
         isShowingRecording = false
         setLevelMeterVisible(false)

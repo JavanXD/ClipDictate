@@ -12,6 +12,9 @@ import Foundation
 enum OpenAIHTTP {
     static let maxAttempts = 3
 
+    /// Test seam: when set, replaces exponential backoff sleeps (nanoseconds per attempt).
+    static var testBackoffNanoseconds: UInt64?
+
     static func isRetriable(statusCode: Int) -> Bool {
         switch statusCode {
         case 429, 500, 502, 503, 504:
@@ -107,6 +110,10 @@ enum OpenAIHTTP {
     }
 
     private static func backoff(attempt: Int) async throws {
+        if let override = testBackoffNanoseconds {
+            try await Task.sleep(nanoseconds: override)
+            return
+        }
         // ~0.4s, 0.8s
         let nanos = UInt64(pow(2.0, Double(attempt - 1)) * 400_000_000)
         try await Task.sleep(nanoseconds: nanos)

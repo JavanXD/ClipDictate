@@ -25,6 +25,7 @@
 "Shortcut" = "Raccourci";
 "Hold to start recording; release to transcribe." = "Maintenez pour commencer l’enregistrement ; relâchez pour transcrire.";
 "Requires Input Monitoring permission." = "La surveillance de l’entrée est requise.";
+"Shortcut changes are paused while dictation is in progress." = "Les raccourcis ne peuvent pas être modifiés pendant la dictée.";
 "Save an API key to enable transcription." = "Enregistrez une clé API pour activer la transcription.";
 "Language" = "Langue";
 "Auto lets the model detect language; Fixed forces a specific language." = "Auto permet au modèle de détecter la langue ; Fixed impose une langue spécifique.";
@@ -32,8 +33,8 @@
 "Auto" = "Auto";
 "Fixed" = "Fixe";
 "Fixed language" = "Langue fixe";
-"Fixed mode forces transcription to use this language hint." = "Le mode Fixe oblige la transcription à utiliser cet indice de langue.";
-"Auto mode does not require a manual language selection." = "Le mode Auto ne nécessite pas de sélection manuelle de langue.";
+"Transcription uses the language you chose." = "La transcription utilise la langue que vous avez choisie.";
+"Auto detects the spoken language." = "La détection automatique reconnaît la langue parlée.";
 "Transcription model" = "Modèle de transcription";
 "Choose speed vs quality." = "Choisissez vitesse vs qualité.";
 "Checking available models…" = "Vérification des modèles disponibles…";
@@ -66,12 +67,6 @@
 "HUD is disabled." = "Le HUD est désactivé.";
 "Preview HUD" = "Aperçu du HUD";
 "History length: " = "Longueur de l’historique : ";
-"Debug (dev only)" = "Débogage (dev seulement)";
-"Simulate hotkey events and inspect state." = "Simuler les événements de raccourci et inspecter l’état.";
-"Simulate press" = "Simuler une pression";
-"Simulate release" = "Simuler un relâchement";
-"Refresh model availability" = "Actualiser la disponibilité des modèles";
-"Print last job to console" = "Afficher le dernier job dans la console";
 "Permissions" = "Autorisations";
 "Enable Microphone + Input Monitoring in System Settings." = "Activez Microphone + Surveillance de l’entrée dans les réglages système.";
 "Request Microphone Access" = "Demander l’accès au microphone";

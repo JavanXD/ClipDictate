@@ -2,6 +2,8 @@
 
 Thanks for helping improve ClipDictate.
 
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Development setup
 
 1. macOS 14+ and a recent Xcode / Swift 5.10+ toolchain
@@ -20,7 +22,7 @@ cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 ./scripts/verify.sh
 ```
 
-5. Personal `.app` install (recommended for hotkey / TCC testing):
+5. Local `.app` install (recommended for hotkey / permission testing):
 
 ```bash
 ./scripts/install-local.sh
@@ -30,12 +32,16 @@ Use an **Apple Development** signing identity when possible so Microphone and In
 
 ## Pull requests
 
-- Keep changes focused; prefer reliability of the hold → transcribe → clipboard path over new features.
+- Keep changes focused. Prefer reliability of the hold → transcribe → clipboard path over new features.
 - Run `./scripts/verify.sh` before opening a PR.
 - For menu-bar / packaging changes, also run `VERIFY_RUNTIME=1 ./scripts/verify.sh` on a Mac.
 - Do not commit secrets, API keys, or machine-specific signing identities.
-- Update [`TODO.md`](TODO.md) when install/smoke/reliability behavior changes. Use [`TODO_APPSTORE.md`](TODO_APPSTORE.md) only for store/monetization work.
+- Mention install, packaging, or permission behavior changes in the PR description.
 
-## Code of conduct
+## Issues
 
-Be respectful. Assume good intent. No harassment or personal attacks.
+Use GitHub Issues for bugs and feature ideas. Include macOS version, ClipDictate version or commit, and steps to reproduce. Security-sensitive reports go through [SECURITY.md](SECURITY.md), not a public issue.
+
+## Agents (Cursor / automation)
+
+See [AGENTS.md](AGENTS.md) for verify/dev-loop conventions, skills, TODO tracking, and release steps. After workflow or UI changes, prefer `./scripts/dev-loop.sh --runtime`; use `./scripts/agent-smoke.sh` for automated checks plus the manual smoke checklist.

@@ -1,0 +1,37 @@
+---
+description: Reinstall installed .app after runtime-affecting ClipDictate changes
+globs: Sources/ClipDictate/Views/**/*.swift,Sources/ClipDictate/Core/AppStateMachine.swift,Sources/ClipDictate/Services/**/*.swift,Packaging/**/*,Resources/**/*
+alwaysApply: false
+---
+
+# Reinstall before claiming it works
+
+Changes under these paths affect the **installed `.app`**, not `swift build` alone:
+
+- `Sources/ClipDictate/Views/**`
+- `Sources/ClipDictate/Core/AppStateMachine.swift`
+- `Sources/ClipDictate/Services/**`
+- `Packaging/**`
+- `Resources/**`
+
+## Required before "works" / TODO smoke checkoffs
+
+Run **`./scripts/dev-loop.sh --runtime`** (preferred) or at minimum:
+
+```bash
+./scripts/verify.sh
+./scripts/install-local.sh release
+```
+
+For menu-bar / install / AppDelegate work, add runtime: `VERIFY_RUNTIME=1 ./scripts/verify.sh`.
+
+## Never
+
+- Mark TODO §3 smoke done from `swift build` or unit tests only.
+- Tell the user to test without reinstalling when you changed runtime code above.
+
+## Related
+
+- Skill `post-change-dev-loop` — decision tree
+- Skill `local-install` — install path and permissions
+- Rule `clipdictate-verify` — verify vs runtime table

@@ -204,9 +204,9 @@ struct MenuBarRootView: View {
                 // - tap "Ready" to start
                 // - tap "Recording" to stop + transcribe
                 if isRecording {
-                    Task { await appModel.handleManualReleasedForDebug() }
+                    Task { await appModel.handleManualReleased() }
                 } else if uiPhase == .idle || uiPhase == .copied || uiPhase == .error {
-                    Task { await appModel.handleManualPressedForDebug() }
+                    Task { await appModel.handleManualPressed() }
                 }
             }
     }
@@ -249,19 +249,17 @@ private extension MenuBarRootView {
         case .transcribing: return "Transcribing audio…".loc
         case .postProcessing: return "Applying cleanup…".loc
         case .copied: return "Copied to clipboard".loc
-        case .error: return "Last action ended with an error".loc
+        case .error: return "Something went wrong".loc
         }
     }
 
     func hotkeyInstructionText() -> String {
-        let raw = appModel.settingsStore.settings.pushToTalkShortcut.lowercased()
-        if raw.contains("control+space") {
-            return "Control + Space (hold)".loc
+        let label = HotkeyShortcut.parse(from: appModel.settingsStore.settings.pushToTalkShortcut).userLabel()
+        let suffix = " \(HotkeyShortcut.holdSuffix)"
+        if label.hasSuffix(suffix) {
+            return String(label.dropLast(suffix.count))
         }
-        if raw.contains("option+space") {
-            return "Option + Space (hold)".loc
-        }
-        return appModel.settingsStore.settings.pushToTalkShortcut
+        return label
     }
 }
 

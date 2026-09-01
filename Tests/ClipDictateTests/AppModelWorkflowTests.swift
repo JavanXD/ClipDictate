@@ -1,0 +1,414 @@
+import Foundation
+import XCTest
+@testable import ClipDictate
+
+@MainActor
+final class AppModelWorkflowTests: XCTestCase {
+    private var tempDir: URL!
+    private var settingsSuiteName: String!
+
+    override func setUp() async throws {
+        tempDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clipdictate-workflow-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
+        settingsSuiteName = "ClipDictate.WorkflowTests.\(UUID().uuidString)"
+    }
+
+    override func tearDown() async throws {
+        if let settingsSuiteName {
+            UserDefaults().removePersistentDomain(forName: settingsSuiteName)
+        }
+        if let tempDir {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+    }
+
+    func testMissingAPIKeyPreflightGoesToError() async {
+        let harness = makeHarness(apiKeyReference: "")
+        await harness.model.handleManualPressed()
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected error, got \(harness.model.state)")
+        }
+        XCTAssertEqual(error.code, AppError.invalidAPIKey.code)
+        XCTAssertEqual(harness.capture.startCount, 0)
+    }
+
+    func testShortTapRecordingTooShortGoesToError() async {
+        let harness = makeHarness()
+        harness.capture.minimumDurationSeconds = 0.25
+
+        await harness.model.handleManualPressed()
+        guard case .recording = harness.model.state else {
+            return XCTFail("expected recording, got \(String(describing: harness.model.state))")
+        }
+
+        await harness.model.handleManualReleased()
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected error, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(error.code, AppError.recordingTooShort.code)
+        XCTAssertEqual(harness.transcription.transcribeCount, 0)
+    }
+
+    func testDeferredReleaseWhileStartingStillTranscribes() async {
+        let harness = makeHarness()
+        harness.capture.startDelayNanoseconds = 80_000_000 // 80ms
+
+        let press = Task { await harness.model.handleManualPressed() }
+        try? await Task.sleep(nanoseconds: 10_000_000)
+        await harness.model.handleManualReleased()
+        await press.value
+
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        guard case .copied = harness.model.state else {
+            return XCTFail("expected copied, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(harness.transcription.transcribeCount, 1)
+        XCTAssertEqual(harness.clipboard.lastCopied, "hello from mock")
+    }
+
+    func testTeardownSupersedesCaptureSession() async {
+        let harness = makeHarness()
+        harness.capture.startDelayNanoseconds = 120_000_000
+
+        let press = Task { await harness.model.handleManualPressed() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        harness.model.prepareForTeardown(hideHUD: true)
+        await press.value
+
+        guard case .idle = harness.model.state else {
+            return XCTFail("expected idle, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(harness.transcription.transcribeCount, 0)
+        XCTAssertGreaterThanOrEqual(harness.capture.discardCount, 1)
+    }
+
+    func testCleanupFailureFallsBackToRawTranscript() async {
+        let harness = makeHarness()
+        harness.model.settingsStore.update { $0.cleanupEnabled = true }
+        harness.cleanup.mode = .fail(AppError.cleanupFailed(message: "offline"))
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        guard case .copied = harness.model.state else {
+            return XCTFail("expected copied, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(harness.clipboard.lastCopied, "hello from mock")
+        XCTAssertEqual(harness.usage.ledger.allTime.transcriptionCalls, 1)
+        XCTAssertEqual(harness.usage.ledger.allTime.cleanupCalls, 0)
+    }
+
+    func testEmptyTranscriptDoesNotRecordUsage() async {
+        let harness = makeHarness()
+        harness.transcription.mode = .emptyWhitespace
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 30_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected empty transcript error")
+        }
+        XCTAssertEqual(error.code, AppError.emptyTranscript.code)
+        XCTAssertEqual(harness.usage.ledger.allTime.transcriptionCalls, 0)
+        XCTAssertNil(harness.clipboard.lastCopied)
+    }
+
+    func testRetryCleanupErrorReturnsToErrorStateNotStuckPostProcessing() async {
+        let harness = makeHarness()
+        harness.model.settingsStore.update { $0.cleanupEnabled = true }
+        harness.cleanup.mode = .fail(AppError.cleanupFailed(message: "still offline"))
+
+        let job = TranscriptJob(
+            audioDuration: 1.0,
+            sourceLanguage: "auto",
+            status: .error,
+            modelUsed: "gpt-4o-mini-transcribe",
+            rawTranscript: "raw text",
+            cleanedTranscript: nil,
+            errorMessage: "Cleanup failed"
+        )
+
+        await harness.model.retryCleanup(for: job)
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected error after retryCleanup, got \(harness.model.state)")
+        }
+        XCTAssertEqual(error.code, AppError.cleanupFailed(message: "still offline").code)
+        XCTAssertFalse(harness.model.isWorkflowBusy)
+    }
+
+    func testRestartHotkeySkippedWhileBusy() async {
+        let harness = makeHarness()
+        harness.capture.startDelayNanoseconds = 200_000_000
+
+        let press = Task { await harness.model.handleManualPressed() }
+        try? await Task.sleep(nanoseconds: 20_000_000)
+        XCTAssertTrue(harness.model.isWorkflowBusy)
+
+        let stopsBefore = harness.hotkey.stopCount
+        harness.model.restartHotkeyFromCurrentSettings()
+        XCTAssertEqual(harness.hotkey.stopCount, stopsBefore)
+
+        harness.model.prepareForTeardown(hideHUD: true)
+        await press.value
+    }
+
+    // MARK: - Helpers
+
+    private struct Harness {
+        let model: AppModel
+        let capture: ControllableAudioCaptureService
+        let transcription: MockTranscriptionClient
+        let cleanup: MockCleanupClient
+        let clipboard: MockClipboardService
+        let hotkey: CountingHotkeyService
+        let usage: UsageStore
+    }
+
+    private func makeHarness(apiKeyReference: String = "test-api-key-ref") -> Harness {
+        let defaults = UserDefaults(suiteName: settingsSuiteName)!
+        defaults.removePersistentDomain(forName: settingsSuiteName)
+        let settings = SettingsStore(defaults: defaults)
+        settings.update {
+            $0.apiKeyReference = apiKeyReference
+            $0.cleanupEnabled = false
+            $0.correctionsEnabled = false
+            $0.pasteReadyMode = false
+            $0.showHUD = false
+            $0.playSounds = false
+        }
+
+        let history = HistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
+        let usage = UsageStore(fileURL: tempDir.appendingPathComponent("usage.json"))
+        let capture = ControllableAudioCaptureService()
+        let transcription = MockTranscriptionClient()
+        let cleanup = MockCleanupClient()
+        let clipboard = MockClipboardService()
+        let hotkey = CountingHotkeyService()
+
+        let model = AppModel(
+            settingsStore: settings,
+            historyStore: history,
+            usageStore: usage,
+            hotkeyService: hotkey,
+            audioCaptureService: capture,
+            transcriptionClient: transcription,
+            cleanupService: cleanup,
+            clipboardService: clipboard,
+            hudService: NoopHUDService()
+        )
+
+        return Harness(
+            model: model,
+            capture: capture,
+            transcription: transcription,
+            cleanup: cleanup,
+            clipboard: clipboard,
+            hotkey: hotkey,
+            usage: usage
+        )
+    }
+
+    private func waitUntil(timeout: TimeInterval, condition: @escaping () -> Bool) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return }
+            try? await Task.sleep(nanoseconds: 20_000_000)
+        }
+    }
+}
+
+// MARK: - Test doubles
+
+@MainActor
+private final class ControllableAudioCaptureService: AudioCaptureService {
+    var lastDurationSeconds: TimeInterval = 0
+    var onInputLevel: ((Float) -> Void)?
+
+    var startDelayNanoseconds: UInt64 = 0
+    var minimumDurationSeconds: TimeInterval = 0
+    private(set) var startCount = 0
+    private(set) var discardCount = 0
+    private var startTime: Date?
+
+    func startCapture() async throws {
+        startCount += 1
+        startTime = Date()
+        if startDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: startDelayNanoseconds)
+        }
+        onInputLevel?(0.5)
+    }
+
+    func stopCaptureAndGetTempFile() async throws -> URL {
+        guard let startTime else {
+            throw AppError.unknown(underlying: NSError(domain: "ControllableAudioCaptureService", code: 1))
+        }
+        let duration = Date().timeIntervalSince(startTime)
+        lastDurationSeconds = duration
+        if duration < minimumDurationSeconds {
+            throw AppError.recordingTooShort
+        }
+
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("clipdictate-test-\(UUID().uuidString).m4a")
+        try Data(repeating: 0x41, count: 2048).write(to: url, options: [.atomic])
+        return url
+    }
+
+    func discardCapture() {
+        discardCount += 1
+        startTime = nil
+        lastDurationSeconds = 0
+        onInputLevel?(0)
+    }
+}
+
+private final class MockTranscriptionClient: TranscriptionClient {
+    enum Mode {
+        case text(String)
+        case emptyWhitespace
+        case fail(AppError)
+    }
+
+    var mode: Mode = .text("hello from mock")
+    private(set) var transcribeCount = 0
+
+    func transcribe(
+        audioURL: URL,
+        job: TranscriptJob,
+        settings: AppSettings
+    ) async throws -> OpenAITranscriptionClient.TranscriptionOutcome {
+        transcribeCount += 1
+        _ = audioURL
+        _ = settings
+
+        switch mode {
+        case .fail(let error):
+            throw error
+        case .emptyWhitespace:
+            var updated = job
+            updated.rawTranscript = "   "
+            updated.status = .postProcessing
+            return .init(
+                job: updated,
+                usage: RecordedAPIUsage(
+                    kind: .transcription,
+                    model: "mock",
+                    audioSeconds: job.audioDuration,
+                    promptTokens: nil,
+                    completionTokens: nil,
+                    estimatedCostUSD: 0.001,
+                    costSource: .duration
+                )
+            )
+        case .text(let text):
+            var updated = job
+            updated.rawTranscript = text
+            updated.status = .postProcessing
+            return .init(
+                job: updated,
+                usage: RecordedAPIUsage(
+                    kind: .transcription,
+                    model: "mock",
+                    audioSeconds: job.audioDuration,
+                    promptTokens: nil,
+                    completionTokens: nil,
+                    estimatedCostUSD: 0.001,
+                    costSource: .duration
+                )
+            )
+        }
+    }
+}
+
+private final class MockCleanupClient: CleanupClient {
+    enum Mode {
+        case passThrough
+        case fail(AppError)
+    }
+
+    var mode: Mode = .passThrough
+    private(set) var cleanupCount = 0
+
+    func cleanup(
+        job: TranscriptJob,
+        settings: AppSettings
+    ) async throws -> TranscriptCleanupService.CleanupOutcome {
+        cleanupCount += 1
+        _ = settings
+        switch mode {
+        case .fail(let error):
+            throw error
+        case .passThrough:
+            var updated = job
+            updated.cleanedTranscript = (job.rawTranscript ?? "") + " cleaned"
+            updated.status = .postProcessing
+            return .init(
+                job: updated,
+                usage: RecordedAPIUsage(
+                    kind: .cleanup,
+                    model: "mock-cleanup",
+                    audioSeconds: nil,
+                    promptTokens: 10,
+                    completionTokens: 5,
+                    estimatedCostUSD: 0.0001,
+                    costSource: .tokens
+                )
+            )
+        }
+    }
+}
+
+private final class MockClipboardService: ClipboardService {
+    private(set) var lastCopied: String?
+
+    func copyPlainTextToSystemClipboard(_ text: String) throws {
+        lastCopied = text
+    }
+}
+
+private final class CountingHotkeyService: HotkeyService {
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func startListening(
+        shortcut: HotkeyShortcut,
+        onPressed: @escaping () -> Void,
+        onReleased: @escaping () -> Void,
+        onError: @escaping (AppError) -> Void
+    ) {
+        startCount += 1
+        _ = shortcut
+        _ = onPressed
+        _ = onReleased
+        _ = onError
+    }
+
+    func stopListening() {
+        stopCount += 1
+    }
+
+    func resetHoldState() {}
+}

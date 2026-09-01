@@ -1,8 +1,9 @@
 # ClipDictate — App Store (later)
 
-Secondary tracker. Day-to-day open work lives in [`TODO.md`](TODO.md).
+> **Maintainer notes only.** This file is a possible future paid edition — not a product promise.
+> The MIT GitHub project is BYOK (your OpenAI key). None of the subscription / cap / StoreKit work below is implemented.
 
-Cost / pricing notes: [`docs/cost-roi-v2.md`](docs/cost-roi-v2.md).
+Day-to-day open work lives in [`TODO.md`](TODO.md). Public estimate rates: [`docs/usage-estimates.md`](docs/usage-estimates.md). Cost math for a hypothetical store SKU is in the appendix at the bottom of this file.
 
 ## Order
 
@@ -242,4 +243,30 @@ Definition of done (Phase 7):
 
 ## Open Questions (need your answers)
 - [ ] Should cleanup be charged separately or included in the same credits unit?
+
+---
+
+## Appendix: hypothetical store cost model
+
+Scratch math for a **possible** App Store SKU. Not used by the open-source BYOK app.
+
+Assumptions (edit when pricing a store edition):
+
+- Fair-usage cap billed to the subscriber: **12 hours** spoken audio per month (`720` minutes)
+- Apple take: **30%** (`netRevenueFraction = 0.70`)
+- Cleanup (text-only second pass): **~$0.10**/user-month placeholder
+- Transcription: **$0.003/min** (mini) or **$0.006/min** (full)
+
+At cap:
+
+| Scenario | Transcription | + cleanup | Break-even list price (`cost / 0.70`) |
+|----------|---------------|-----------|----------------------------------------|
+| Mini | $2.16 | $2.26 | ~$3.23 |
+| Full | $4.32 | $4.42 | ~$6.31 |
+
+If the listed price `P` includes **19% VAT** and commission applies to pre-tax proceeds: `preTaxPrice = P / 1.19`, then `netRevenue = 0.70 * preTaxPrice`.
+
+For a 50% profit-of-net-revenue target (`P = cost / 0.35`): mini ~$6.46 (round to $6.99 / $7.49); full ~$12.63 (round to $12.99 / $13.99).
+
+Replace placeholders with live OpenAI rates and measured cleanup token use before locking a price.
 

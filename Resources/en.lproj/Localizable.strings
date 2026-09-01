@@ -25,6 +25,7 @@
 "Shortcut" = "Shortcut";
 "Hold to start recording; release to transcribe." = "Hold to start recording; release to transcribe.";
 "Requires Input Monitoring permission." = "Requires Input Monitoring permission.";
+"Shortcut changes are paused while dictation is in progress." = "Shortcut changes are paused while dictation is in progress.";
 "Save an API key to enable transcription." = "Save an API key to enable transcription.";
 "Language" = "Language";
 "Auto lets the model detect language; Fixed forces a specific language." = "Auto lets the model detect language; Fixed forces a specific language.";
@@ -32,8 +33,8 @@
 "Auto" = "Auto";
 "Fixed" = "Fixed";
 "Fixed language" = "Fixed language";
-"Fixed mode forces transcription to use this language hint." = "Fixed mode forces transcription to use this language hint.";
-"Auto mode does not require a manual language selection." = "Auto mode does not require a manual language selection.";
+"Transcription uses the language you chose." = "Transcription uses the language you chose.";
+"Auto detects the spoken language." = "Auto detects the spoken language.";
 "Transcription model" = "Transcription model";
 "Choose speed vs quality." = "Choose speed vs quality.";
 "Checking available models…" = "Checking available models…";
@@ -66,12 +67,6 @@
 "HUD is disabled." = "HUD is disabled.";
 "Preview HUD" = "Preview HUD";
 "History length: " = "History length: ";
-"Debug (dev only)" = "Debug (dev only)";
-"Simulate hotkey events and inspect state." = "Simulate hotkey events and inspect state.";
-"Simulate press" = "Simulate press";
-"Simulate release" = "Simulate release";
-"Refresh model availability" = "Refresh model availability";
-"Print last job to console" = "Print last job to console";
 "Permissions" = "Permissions";
 "Enable Microphone + Input Monitoring in System Settings." = "Enable Microphone + Input Monitoring in System Settings.";
 "Request Microphone Access" = "Request Microphone Access";

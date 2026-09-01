@@ -24,8 +24,8 @@ struct AppSettings: Codable, Equatable {
     // Secret indirection (actual API key lives in SecureSecretStore / Application Support).
     var apiKeyReference: String
 
-    // Shortcut is stored as a human-readable string for V1 simplicity.
-    // Example: "control+space (hold)"
+    // Shortcut is stored as a human-readable string.
+    // Example: "globe+fn (hold)"
     var pushToTalkShortcut: String
 
     // OpenAI transcription model selection.
@@ -74,7 +74,7 @@ extension AppSettings {
     static var `default`: AppSettings {
         .init(
             apiKeyReference: "openai_api_key",
-            pushToTalkShortcut: "control+space (hold)",
+            pushToTalkShortcut: HotkeyShortcut.Preset.globeFnHold.rawValue,
             transcriptionModel: "gpt-4o-mini-transcribe",
             cleanupEnabled: false,
             cleanupModel: "gpt-4o-mini",

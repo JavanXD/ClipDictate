@@ -1,0 +1,45 @@
+name: Bug report
+description: Something is broken or unreliable
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for a report. Please do **not** paste API keys or transcript content.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "15.x"
+    validations:
+      required: true
+  - type: input
+    id: clipdictate
+    attributes:
+      label: ClipDictate version
+      description: GitHub Release tag (for example 0.1.10) or commit SHA if you built from source.
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How you installed
+      options:
+        - DMG from GitHub Releases
+        - scripts/install-local.sh
+        - Built another way
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Extra context
+      description: Permission state (Microphone / Input Monitoring), shortcut used, HUD messages. No transcripts or keys.

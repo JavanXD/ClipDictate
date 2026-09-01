@@ -25,6 +25,7 @@
 "Shortcut" = "Atajo";
 "Hold to start recording; release to transcribe." = "Mantén pulsado para empezar a grabar; suelta para transcribir.";
 "Requires Input Monitoring permission." = "Se requiere permiso de Supervisión de entrada.";
+"Shortcut changes are paused while dictation is in progress." = "No se puede cambiar el atajo mientras hay un dictado en curso.";
 "Save an API key to enable transcription." = "Guarda una clave API para habilitar la transcripción.";
 "Language" = "Idioma";
 "Auto lets the model detect language; Fixed forces a specific language." = "Auto permite que el modelo detecte el idioma; Fijar fuerza un idioma concreto.";
@@ -32,8 +33,8 @@
 "Auto" = "Auto";
 "Fixed" = "Fijado";
 "Fixed language" = "Idioma fijo";
-"Fixed mode forces transcription to use this language hint." = "El modo Fijado fuerza a la transcripción a usar este indicio de idioma.";
-"Auto mode does not require a manual language selection." = "El modo Auto no requiere seleccionar un idioma manualmente.";
+"Transcription uses the language you chose." = "La transcripción usa el idioma que elegiste.";
+"Auto detects the spoken language." = "Auto detecta el idioma hablado.";
 "Transcription model" = "Modelo de transcripción";
 "Choose speed vs quality." = "Elige velocidad vs calidad.";
 "Checking available models…" = "Comprobando modelos disponibles…";
@@ -66,12 +67,6 @@
 "HUD is disabled." = "El HUD está desactivado.";
 "Preview HUD" = "Vista previa del HUD";
 "History length: " = "Longitud del historial: ";
-"Debug (dev only)" = "Depuración (solo dev)";
-"Simulate hotkey events and inspect state." = "Simula eventos del atajo e inspecciona el estado.";
-"Simulate press" = "Simular pulsación";
-"Simulate release" = "Simular soltar";
-"Refresh model availability" = "Actualizar disponibilidad de modelos";
-"Print last job to console" = "Mostrar el último job en consola";
 "Permissions" = "Permisos";
 "Enable Microphone + Input Monitoring in System Settings." = "Activa Micrófono + Supervisión de entrada en Configuración del sistema.";
 "Request Microphone Access" = "Solicitar acceso al micrófono";

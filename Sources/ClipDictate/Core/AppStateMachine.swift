@@ -3,7 +3,7 @@ import SwiftUI
 import Combine
 import AppKit
 
-/// Central state machine for the V1 workflow.
+/// Central state machine for the dictation workflow.
 enum AppWorkflowState {
     case idle
     case recording
@@ -25,11 +25,12 @@ final class AppModel: ObservableObject {
 
     let settingsStore: SettingsStore
     let historyStore: HistoryStore
+    let usageStore: UsageStore
 
     private let hotkeyService: HotkeyService
     private let audioCaptureService: AudioCaptureService
-    private let transcriptionClient: OpenAITranscriptionClient
-    private let cleanupService: TranscriptCleanupService
+    private let transcriptionClient: TranscriptionClient
+    private let cleanupService: CleanupClient
     private let correctionService: TranscriptCorrectionService
     private let openAIModelsClient: OpenAIModelsClient
     private let clipboardService: ClipboardService
@@ -46,7 +47,7 @@ final class AppModel: ObservableObject {
     private var isStartingCapture = false
     /// If release arrives during start, finish that session as soon as capture is ready.
     private var pendingReleaseSessionID: UInt64?
-    private let maxRecordingDurationSeconds: TimeInterval = 30
+    private let maxRecordingDurationSeconds: TimeInterval = RecordingLimits.maxDurationSeconds
     private var cancellables: Set<AnyCancellable> = []
     private var didRegisterLifecycleObservers = false
 
@@ -63,13 +64,24 @@ final class AppModel: ObservableObject {
         case denied
     }
 
+    /// True while a hold→transcribe cycle must not be interrupted by hotkey restarts.
+    var isWorkflowBusy: Bool {
+        switch state {
+        case .recording, .transcribing, .postProcessing:
+            return true
+        case .idle, .copied, .error:
+            return false
+        }
+    }
+
     init(
         settingsStore: SettingsStore? = nil,
         historyStore: HistoryStore? = nil,
+        usageStore: UsageStore? = nil,
         hotkeyService: HotkeyService? = nil,
         audioCaptureService: AudioCaptureService? = nil,
-        transcriptionClient: OpenAITranscriptionClient = .init(),
-        cleanupService: TranscriptCleanupService = .init(),
+        transcriptionClient: TranscriptionClient = OpenAITranscriptionClient(),
+        cleanupService: CleanupClient = TranscriptCleanupService(),
         correctionService: TranscriptCorrectionService = .init(),
         openAIModelsClient: OpenAIModelsClient = .init(),
         clipboardService: ClipboardService = SystemClipboardService(),
@@ -77,8 +89,10 @@ final class AppModel: ObservableObject {
     ) {
         let resolvedSettingsStore = settingsStore ?? .init()
         let resolvedHistoryStore = historyStore ?? .init()
+        let resolvedUsageStore = usageStore ?? .init()
         self.settingsStore = resolvedSettingsStore
         self.historyStore = resolvedHistoryStore
+        self.usageStore = resolvedUsageStore
         self.hotkeyService = hotkeyService ?? PressHoldGlobalHotkeyService()
         self.audioCaptureService = audioCaptureService ?? AVAudioEngineCaptureService()
         self.transcriptionClient = transcriptionClient
@@ -101,6 +115,10 @@ final class AppModel: ObservableObject {
             .store(in: &cancellables)
 
         resolvedHistoryStore.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
+        resolvedUsageStore.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
@@ -287,6 +305,10 @@ final class AppModel: ObservableObject {
     }
 
     func restartHotkeyFromCurrentSettings() {
+        guard !isWorkflowBusy else {
+            AppLogger.info("hotkey_restart_skipped reason=workflow_busy")
+            return
+        }
         hotkeyService.stopListening()
         hasStartedHotkey = false
         start()
@@ -316,18 +338,20 @@ final class AppModel: ObservableObject {
         historyStore.delete(jobID: jobID)
     }
 
-    /// Small helper for Settings to confirm HUD visibility while debugging UX.
+    /// Settings → Preview HUD.
     func previewHUD() {
         hudService.showError("HUD preview".loc)
     }
 
     // MARK: - Workflow events
 
-    func handleManualPressedForDebug() async {
+    /// Tap-to-record from the menu bar pill (press).
+    func handleManualPressed() async {
         await handlePressed()
     }
 
-    func handleManualReleasedForDebug() async {
+    /// Tap-to-record from the menu bar pill (release / stop).
+    func handleManualReleased() async {
         await handleReleased()
     }
 
@@ -461,18 +485,55 @@ final class AppModel: ObservableObject {
 
         let seconds = maxRecordingDurationSeconds
         guard seconds > 0 else { return }
-        let nanos = UInt64(seconds * 1_000_000_000)
+        let softWarnAt = seconds - RecordingLimits.warningLeadSeconds
+        let countdownStartAt = seconds - RecordingLimits.countdownLeadSeconds
         let sessionID = captureSessionID
 
         recordingAutoStopTask = Task { [weak self] in
             do {
-                try await Task.sleep(nanoseconds: nanos)
+                // Soft warning (~15s before max), then wait until the final countdown.
+                if softWarnAt > 0, softWarnAt < countdownStartAt {
+                    try await Task.sleep(nanoseconds: UInt64(softWarnAt * 1_000_000_000))
+                    guard !Task.isCancelled else { return }
+                    await self?.showRecordingLimitWarningIfCurrent(sessionID: sessionID)
+                    let untilCountdown = countdownStartAt - softWarnAt
+                    if untilCountdown > 0 {
+                        try await Task.sleep(nanoseconds: UInt64(untilCountdown * 1_000_000_000))
+                    }
+                } else if countdownStartAt > 0 {
+                    try await Task.sleep(nanoseconds: UInt64(countdownStartAt * 1_000_000_000))
+                }
+
+                // Intentional 3…2…1 so auto-stop does not feel like a crash.
+                let ticks = max(1, Int(RecordingLimits.countdownLeadSeconds.rounded(.down)))
+                for remaining in stride(from: ticks, through: 1, by: -1) {
+                    guard !Task.isCancelled else { return }
+                    await self?.showRecordingCountdownIfCurrent(
+                        sessionID: sessionID,
+                        secondsRemaining: remaining
+                    )
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                }
             } catch {
                 return
             }
             guard !Task.isCancelled else { return }
             await self?.handleRecordingTimeoutIfCurrent(sessionID: sessionID)
         }
+    }
+
+    private func showRecordingLimitWarningIfCurrent(sessionID: UInt64) async {
+        guard sessionID == captureSessionID else { return }
+        guard case .recording = state else { return }
+        hudService.updateRecordingCaption(RecordingLimits.approachingLimitHUDMessage)
+        AppLogger.info("recording_limit_warning session=\(sessionID)")
+    }
+
+    private func showRecordingCountdownIfCurrent(sessionID: UInt64, secondsRemaining: Int) async {
+        guard sessionID == captureSessionID else { return }
+        guard case .recording = state else { return }
+        hudService.updateRecordingCaption(RecordingLimits.countdownHUDMessage(secondsRemaining: secondsRemaining))
+        AppLogger.info("recording_limit_countdown remaining=\(secondsRemaining) session=\(sessionID)")
     }
 
     private func handleRecordingTimeoutIfCurrent(sessionID: UInt64) async {
@@ -513,17 +574,28 @@ final class AppModel: ObservableObject {
             )
             job = workingJob
 
-            workingJob = try await transcriptionClient.transcribe(audioURL: audioURL, job: workingJob, settings: settingsStore.settings)
+            let transcription = try await transcriptionClient.transcribe(
+                audioURL: audioURL,
+                job: workingJob,
+                settings: settingsStore.settings
+            )
+            workingJob = transcription.job
             try Task.checkCancellation()
             guard sessionID == captureSessionID else { return }
             job = workingJob
+
+            // Defer ledger write until we have a non-empty clipboard candidate.
+            let pendingTranscriptionUsage = transcription.usage
+            var pendingCleanupUsage: RecordedAPIUsage?
 
             if settingsStore.settings.cleanupEnabled {
                 state = .postProcessing
                 AppLogger.info("state=postProcessing source=cleanup_enabled")
                 hudService.showProcessing("Cleaning up…")
                 do {
-                    workingJob = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
+                    let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
+                    workingJob = cleanup.job
+                    pendingCleanupUsage = cleanup.usage
                     try Task.checkCancellation()
                     guard sessionID == captureSessionID else { return }
                     job = workingJob
@@ -552,15 +624,19 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            // Only clipboard write after successful final result generation.
-            let finalString = workingJob.cleanedTranscript ?? workingJob.rawTranscript ?? ""
-            let trimmedFinalString = finalString.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            // Prefer non-empty cleaned text; never let an empty cleaned string shadow raw.
+            let trimmedFinalString = Self.preferredClipboardText(from: workingJob)
             guard !trimmedFinalString.isEmpty else {
                 workingJob.errorMessage = AppError.emptyTranscript.userFacingMessage
                 workingJob.status = .error
                 job = workingJob
                 lastJob = workingJob
                 throw AppError.emptyTranscript
+            }
+
+            usageStore.record(pendingTranscriptionUsage)
+            if let pendingCleanupUsage {
+                usageStore.record(pendingCleanupUsage)
             }
 
             try copyToClipboard(trimmedFinalString)
@@ -644,7 +720,9 @@ final class AppModel: ObservableObject {
         workingJob.errorMessage = nil
 
         do {
-            workingJob = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
+            let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
+            workingJob = cleanup.job
+            usageStore.record(cleanup.usage)
 
             // Local deterministic corrections ("memory") after cleanup.
             if settingsStore.settings.correctionsEnabled,
@@ -658,8 +736,7 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            let finalString = workingJob.cleanedTranscript ?? workingJob.rawTranscript ?? ""
-            let trimmedFinalString = finalString.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines)
+            let trimmedFinalString = Self.preferredClipboardText(from: workingJob)
             guard !trimmedFinalString.isEmpty else {
                 workingJob.status = .error
                 workingJob.errorMessage = AppError.emptyTranscript.userFacingMessage
@@ -704,6 +781,13 @@ final class AppModel: ObservableObject {
             output = text
         }
         try clipboardService.copyPlainTextToSystemClipboard(output)
+    }
+
+    /// Non-empty cleaned transcript wins; otherwise fall back to raw (never shadow with blank cleaned).
+    private static func preferredClipboardText(from job: TranscriptJob) -> String {
+        let cleaned = job.cleanedTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !cleaned.isEmpty { return cleaned }
+        return job.rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
     }
 
     private func maybePromptOpenSettings(for error: AppError) {

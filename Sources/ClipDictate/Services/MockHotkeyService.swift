@@ -24,5 +24,17 @@ final class MockHotkeyService: HotkeyService {
     }
 
     func resetHoldState() {}
+
+    func simulatePressed() {
+        onPressed?()
+    }
+
+    func simulateReleased() {
+        onReleased?()
+    }
+
+    func simulateError(_ error: AppError) {
+        onError?(error)
+    }
 }
 

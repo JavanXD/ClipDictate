@@ -56,7 +56,7 @@ struct APIKeyHealth: Equatable {
         case .idle:
             return "Save a key, then click Check key."
         case .checking:
-            return "Talking to OpenAI…"
+            return "Checking with OpenAI…"
         case .missing:
             return "Paste your OpenAI API key above, then click Save."
         case .invalidKey(let detail):

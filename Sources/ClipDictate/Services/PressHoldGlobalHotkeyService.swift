@@ -6,11 +6,27 @@ import ApplicationServices
 /// Triggers:
 /// - `onPressed` on keyDown of the shortcut key + modifiers
 /// - `onReleased` on keyUp
+/// - Globe / Fn (`kVK_Function`, keycode 63) via `flagsChanged` + `maskSecondaryFn`
 ///
 /// Uses `.listenOnly` so macOS associates the app with **Input Monitoring**
 /// (not Accessibility). Explicitly requests listen-event access so the app
 /// appears in System Settings → Privacy & Security → Input Monitoring.
 final class PressHoldGlobalHotkeyService: HotkeyService {
+    enum FunctionKeyHoldTransition: Equatable {
+        case press
+        case release
+        case ignore
+    }
+
+    /// Globe/Fn does not emit keyDown/keyUp; it toggles `maskSecondaryFn` on flagsChanged.
+    /// Do not re-fire press while the flag stays set.
+    static func functionKeyHoldTransition(currentlyHeld: Bool, secondaryFnDown: Bool) -> FunctionKeyHoldTransition {
+        if secondaryFnDown {
+            return currentlyHeld ? .ignore : .press
+        }
+        return currentlyHeld ? .release : .ignore
+    }
+
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private var runLoop: CFRunLoop = CFRunLoopGetCurrent()
@@ -43,10 +59,12 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
             AppLogger.info("input_monitoring_preflight granted=0")
         }
 
+        // Include flagsChanged so Globe/Fn (keycode 63) can be used as a hold shortcut.
         // Include tap-disable notifications so we can re-enable after system timeout.
         let eventsOfInterest =
             (1 << CGEventType.keyDown.rawValue) |
             (1 << CGEventType.keyUp.rawValue) |
+            (1 << CGEventType.flagsChanged.rawValue) |
             (1 << CGEventType.tapDisabledByTimeout.rawValue) |
             (1 << CGEventType.tapDisabledByUserInput.rawValue)
 
@@ -129,6 +147,11 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
         callbackQueue.async { [weak self] in
             guard let self else { return }
 
+            if self.expectedShortcut.isFunctionKey {
+                self.handleFunctionKey(eventType: eventType, event: event)
+                return
+            }
+
             let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
 
             guard keyCode == self.expectedShortcut.keyCode else {
@@ -141,23 +164,54 @@ final class PressHoldGlobalHotkeyService: HotkeyService {
                 guard flags.contains(self.expectedShortcut.modifiers) else {
                     return
                 }
-                if !self.isHeld {
-                    self.isHeld = true
-                    // Hop to main promptly so recording HUD starts within the press budget.
-                    DispatchQueue.main.async {
-                        self.onPressed?()
-                    }
-                }
+                self.notePressedIfNeeded()
             case .keyUp:
-                if self.isHeld {
-                    self.isHeld = false
-                    DispatchQueue.main.async {
-                        self.onReleased?()
-                    }
-                }
+                self.noteReleasedIfNeeded()
             default:
                 break
             }
+        }
+    }
+
+    private func handleFunctionKey(eventType: CGEventType, event: CGEvent) {
+        switch eventType {
+        case .flagsChanged:
+            let fnDown = event.flags.contains(.maskSecondaryFn)
+            switch Self.functionKeyHoldTransition(currentlyHeld: isHeld, secondaryFnDown: fnDown) {
+            case .press:
+                notePressedIfNeeded()
+            case .release:
+                noteReleasedIfNeeded()
+            case .ignore:
+                break
+            }
+        case .keyDown:
+            let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            guard keyCode == HotkeyShortcut.functionKeyCode else { return }
+            notePressedIfNeeded()
+        case .keyUp:
+            let keyCode = CGKeyCode(event.getIntegerValueField(.keyboardEventKeycode))
+            guard keyCode == HotkeyShortcut.functionKeyCode else { return }
+            noteReleasedIfNeeded()
+        default:
+            break
+        }
+    }
+
+    private func notePressedIfNeeded() {
+        guard !isHeld else { return }
+        isHeld = true
+        // Hop to main promptly so recording HUD starts within the press budget.
+        DispatchQueue.main.async { [weak self] in
+            self?.onPressed?()
+        }
+    }
+
+    private func noteReleasedIfNeeded() {
+        guard isHeld else { return }
+        isHeld = false
+        DispatchQueue.main.async { [weak self] in
+            self?.onReleased?()
         }
     }
 }

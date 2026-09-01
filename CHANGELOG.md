@@ -2,9 +2,17 @@
 
 All notable changes to ClipDictate are documented here.
 
+## [0.1.11] — 2026-09-01
+
+- Settings **Usage** card (and a History month summary): local OpenAI spend estimates from transcription + cleanup, plus a savings comparison vs a typical dictation subscription (~$15/mo). Reset clears the local estimates only.
+- Default push-to-talk is now **Globe / Fn (hold)** (including Auto mode defaults). Existing installs keep their saved shortcut until changed or Auto mode is re-applied. If the key still does nothing, set System Settings → Keyboard → “Press Globe key to” to **Do Nothing**, and turn off the system Dictation shortcut if it steals the key.
+- Recording max hold is **2 minutes**; HUD soft-warns ~15s early, then shows an intentional **3…2…1** countdown before auto-release → transcribe (audio is not dropped).
+- Workflow robustness: usage estimates record only after a non-empty clipboard result; shortcut changes / hotkey restart are blocked while recording/transcribing; empty cleaned text no longer shadows raw.
+- Unit tests for AppModel workflow (mocks), transcript corrections, and OpenAI HTTP retries.
+
 ## [0.1.10] — 2026-08-10
 
 - Settings UX: collapsed setup when complete, quieter API health copy, Auto mode hides advanced tuning
 - History UX: compact 2-line rows with copy/delete positioning
-- README screenshots and simplified `TODO.md`
+- README screenshots
 - GitHub Release pipeline: tag `v*` → DMG download

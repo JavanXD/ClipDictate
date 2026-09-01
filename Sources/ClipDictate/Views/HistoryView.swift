@@ -6,7 +6,13 @@ struct HistoryView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(alignment: .firstTextBaseline) {
+                if hasUsageSummary {
+                    Text(usageSummaryText)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
                 Spacer(minLength: 0)
                 Button("Clear") {
                     appModel.historyStore.clear()
@@ -34,6 +40,30 @@ struct HistoryView: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var hasUsageSummary: Bool {
+        let totals = appModel.usageStore.ledger.thisMonth
+        return totals.transcriptionCalls > 0 || totals.cleanupCalls > 0
+    }
+
+    private var usageSummaryText: String {
+        let ledger = appModel.usageStore.ledger
+        let minutes = ledger.thisMonth.audioMinutes
+        let spend = ledger.thisMonth.estimatedCostUSD
+        let minutesText: String = {
+            if minutes < 1 {
+                return "\(Int((minutes * 60).rounded()))s"
+            }
+            if minutes < 10 {
+                return String(format: "%.1f min", minutes)
+            }
+            return String(format: "%.0f min", minutes.rounded())
+        }()
+        let spendText = spend < 0.01 && spend > 0
+            ? String(format: "$%.4f", spend)
+            : String(format: "$%.2f", spend)
+        return "This month: \(minutesText) · ~\(spendText) est."
     }
 }
 

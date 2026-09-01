@@ -29,6 +29,60 @@ final class HotkeyShortcutTests: XCTestCase {
         XCTAssertNotNil(bare.conflictWarning())
     }
 
+    func testFnGlobeValidWithoutModifiers() {
+        let fn = HotkeyShortcut(keyCode: HotkeyShortcut.functionKeyCode, modifiers: [])
+        XCTAssertEqual(fn.keyCode, 63)
+        XCTAssertTrue(fn.isValidForGlobalCapture)
+        XCTAssertTrue(fn.isFunctionKey)
+        let label = fn.userLabel()
+        XCTAssertTrue(label.contains("Fn") || label.contains("Globe"), "label was \(label)")
+        XCTAssertNotNil(fn.conflictWarning())
+        XCTAssertTrue(fn.conflictWarning()?.contains("Do Nothing") == true)
+    }
+
+    func testFnGlobeSettingStringRoundTrip() {
+        let original = HotkeyShortcut(keyCode: 63, modifiers: [])
+        let parsed = HotkeyShortcut.parse(from: original.settingString())
+        XCTAssertEqual(parsed.keyCode, original.keyCode)
+        XCTAssertEqual(parsed.modifiers, original.modifiers)
+        XCTAssertTrue(parsed.isValidForGlobalCapture)
+    }
+
+    func testFnGlobePreset() {
+        let fromPreset = HotkeyShortcut.fromPreset(.globeFnHold)
+        XCTAssertEqual(fromPreset.keyCode, 63)
+        XCTAssertTrue(fromPreset.modifiers.isEmpty)
+        XCTAssertEqual(
+            HotkeyShortcut.parse(from: HotkeyShortcut.Preset.globeFnHold.rawValue),
+            fromPreset
+        )
+        XCTAssertTrue(fromPreset.userLabel().contains("Globe") || fromPreset.userLabel().contains("Fn"))
+    }
+
+    func testSpaceWithoutModifiersStillInvalid() {
+        let space = HotkeyShortcut(keyCode: 49, modifiers: [])
+        XCTAssertFalse(space.isValidForGlobalCapture)
+    }
+
+    func testFunctionKeyHoldDoesNotRefireWhileHeld() {
+        XCTAssertEqual(
+            PressHoldGlobalHotkeyService.functionKeyHoldTransition(currentlyHeld: false, secondaryFnDown: true),
+            .press
+        )
+        XCTAssertEqual(
+            PressHoldGlobalHotkeyService.functionKeyHoldTransition(currentlyHeld: true, secondaryFnDown: true),
+            .ignore
+        )
+        XCTAssertEqual(
+            PressHoldGlobalHotkeyService.functionKeyHoldTransition(currentlyHeld: true, secondaryFnDown: false),
+            .release
+        )
+        XCTAssertEqual(
+            PressHoldGlobalHotkeyService.functionKeyHoldTransition(currentlyHeld: false, secondaryFnDown: false),
+            .ignore
+        )
+    }
+
     func testSpotlightConflictWarning() {
         let spotlight = HotkeyShortcut(keyCode: 49, modifiers: .maskCommand)
         XCTAssertEqual(

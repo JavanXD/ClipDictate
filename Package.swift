@@ -14,7 +14,7 @@ let package = Package(
         )
     ],
     dependencies: [
-        // Keep dependency-free for the V1 scaffold.
+        // Keep the app dependency-free.
     ],
     targets: [
         .executableTarget(

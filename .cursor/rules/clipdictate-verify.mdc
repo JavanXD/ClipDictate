@@ -12,4 +12,13 @@ After meaningful ClipDictate code, packaging, or install changes:
 3. Do not mark TODO smoke items done from `swift build` alone.
 4. Hold→transcribe→clipboard still needs skill `workflow-smoke` (manual/API).
 
-Details: skill `verify-pipeline`.
+## Change type → command
+
+| Change | Command |
+|--------|---------|
+| Docs / tests-only / no runtime surface | `./scripts/verify.sh` |
+| Views, Services, AppStateMachine, Packaging, Resources | `./scripts/dev-loop.sh --runtime` |
+| Menu-bar / install / AppDelegate only | `VERIFY_RUNTIME=1 ./scripts/verify.sh` |
+| Quick relaunch (no code change) | `./scripts/open-local.sh` |
+
+Details: skills `verify-pipeline`, `post-change-dev-loop`. Reinstall rule: `clipdictate-reinstall`.

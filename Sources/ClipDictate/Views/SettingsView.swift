@@ -223,16 +223,16 @@ struct SettingsView: View {
                                 Picker("Shortcut", selection: shortcutBinding) {
                                     Text("Control + Space (hold)").tag(HotkeyShortcut.Preset.controlSpaceHold.rawValue)
                                     Text("Option + Space (hold)").tag(HotkeyShortcut.Preset.optionSpaceHold.rawValue)
+                                    Text("Globe / Fn (hold)").tag(HotkeyShortcut.Preset.globeFnHold.rawValue)
 
                                     let current = appModel.settingsStore.settings.pushToTalkShortcut
-                                    let isPreset =
-                                        current == HotkeyShortcut.Preset.controlSpaceHold.rawValue ||
-                                        current == HotkeyShortcut.Preset.optionSpaceHold.rawValue
+                                    let isPreset = HotkeyShortcut.Preset(rawValue: current) != nil
                                     if !isPreset {
                                         Text("Custom: \(currentHotkey.userLabel())")
                                             .tag(current)
                                     }
                                 }
+                                .disabled(appModel.isWorkflowBusy)
                                 .onChange(of: appModel.settingsStore.settings.pushToTalkShortcut) { _, _ in
                                     appModel.restartHotkeyFromCurrentSettings()
                                 }
@@ -240,6 +240,12 @@ struct SettingsView: View {
                                 Text("Requires Input Monitoring permission.")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
+
+                                if appModel.isWorkflowBusy {
+                                    Text("Shortcut changes are paused while dictation is in progress.".loc)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
 
                                 if let warning = currentHotkey.conflictWarning() {
                                     Label(warning, systemImage: "exclamationmark.triangle.fill")
@@ -255,10 +261,12 @@ struct SettingsView: View {
                                 }
 
                                 ShortcutPickerCustomCapture(hasAPIKey: hasAPIKey, onCapture: { captured in
+                                    guard !appModel.isWorkflowBusy else { return }
                                     appModel.settingsStore.update { settings in
                                         settings.pushToTalkShortcut = captured.settingString()
                                     }
                                 })
+                                .disabled(appModel.isWorkflowBusy)
                             }
                         }
                         SettingsCard(
@@ -293,8 +301,8 @@ struct SettingsView: View {
 
                                 Text(
                                     appModel.settingsStore.settings.languageMode == .fixed
-                                    ? "Fixed mode forces transcription to use this language hint.".loc
-                                    : "Auto mode does not require a manual language selection.".loc
+                                    ? "Transcription uses the language you chose.".loc
+                                    : "Auto detects the spoken language.".loc
                                 )
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
@@ -545,6 +553,17 @@ struct SettingsView: View {
                 }
 
                 SettingsCard(
+                    systemImage: "chart.bar",
+                    title: "Usage",
+                    description: "Local estimates of OpenAI API spend from ClipDictate — not your OpenAI invoice. Savings compare against a typical dictation subscription (~$15/mo)."
+                ) {
+                    UsageSummaryPanel(
+                        ledger: appModel.usageStore.ledger,
+                        onReset: { appModel.usageStore.reset() }
+                    )
+                }
+
+                SettingsCard(
                     systemImage: "power",
                     title: "Startup",
                     description: "Open ClipDictate automatically when you log in."
@@ -557,7 +576,7 @@ struct SettingsView: View {
                             .foregroundStyle(.secondary)
 
                         if case .notFound = SMAppService.mainApp.status {
-                            Text("Launch at login needs a packaged .app (not `swift run`).")
+                            Text("Launch at login needs the installed ClipDictate.app.")
                                 .font(.footnote)
                                 .foregroundStyle(.orange)
                         }
@@ -923,7 +942,7 @@ struct SettingsView: View {
 
     private func applyAutoModeDefaults() {
         appModel.settingsStore.update { settings in
-            settings.pushToTalkShortcut = HotkeyShortcut.Preset.controlSpaceHold.rawValue
+            settings.pushToTalkShortcut = HotkeyShortcut.Preset.globeFnHold.rawValue
             settings.languageMode = .auto
             settings.transcriptionModel = "gpt-4o-mini-transcribe"
             settings.cleanupEnabled = false
@@ -996,7 +1015,7 @@ struct SettingsView: View {
                     .disabled(false)
 
                     if !hasAPIKey {
-                        Text("Set is allowed, but recording needs an API key.")
+                        Text("You can set a shortcut now. Transcription still needs an API key.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -1063,7 +1082,7 @@ struct SettingsView: View {
         if let envKey = ProcessInfo.processInfo.environment["CLIPDICTATE_OPENAI_API_KEY"],
            !envKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             hasStoredAPIKey = true
-            apiKeyStatus = "Using env var key (debug)".loc
+            apiKeyStatus = "Using an API key from the environment".loc
             return
         }
         hasStoredAPIKey = APIKeyResolver.hasStoredKey(reference: apiKeyReference)
@@ -1071,7 +1090,7 @@ struct SettingsView: View {
             if SecureSecretStore.containsSecret(account: apiKeyReference) {
                 apiKeyStatus = "API key saved on this Mac".loc
             } else {
-                apiKeyStatus = "Using local-dev key file".loc
+                apiKeyStatus = "Using a local key file".loc
             }
         } else {
             apiKeyStatus = nil
@@ -1190,6 +1209,138 @@ struct SettingsView: View {
         appModel.settingsStore.update { settings in
             settings.corrections.removeAll { $0.id == id }
         }
+    }
+}
+
+private struct UsageSummaryPanel: View {
+    let ledger: UsageLedger
+    let onReset: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if ledger.allTime.transcriptionCalls == 0 && ledger.allTime.cleanupCalls == 0 {
+                Text("No API usage yet. After a successful dictation, estimates show up here.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    periodBlock(
+                        title: "This month",
+                        totals: ledger.thisMonth,
+                        savingsUSD: ledger.thisMonthSavingsUSD
+                    )
+                    Divider().opacity(0.35)
+                    periodBlock(
+                        title: "All time",
+                        totals: ledger.allTime,
+                        savingsUSD: ledger.allTimeSavingsUSD,
+                        monthsWithUsage: ledger.monthsWithUsage
+                    )
+                }
+
+                Text(savingsFootnote)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Button("Reset usage stats") {
+                onReset()
+            }
+            .buttonStyle(.borderless)
+            .disabled(ledger.allTime.transcriptionCalls == 0 && ledger.allTime.cleanupCalls == 0)
+            .help("Clear local usage estimates only — does not affect OpenAI billing")
+        }
+    }
+
+    private var savingsFootnote: String {
+        let price = formatUSD(OpenAIUsagePricing.alternativeMonthlyUSD)
+        return "Savings compare estimated API spend to \(OpenAIUsagePricing.alternativeName) (~\(price)/mo). Transcription estimates use \(formatUSD(0.003))/min (mini) or \(formatUSD(0.006))/min (full); cleanup uses token rates when available. OpenAI’s billing dashboard is the source of truth."
+    }
+
+    @ViewBuilder
+    private func periodBlock(
+        title: String,
+        totals: UsageTotals,
+        savingsUSD: Double,
+        monthsWithUsage: Int? = nil
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+
+            HStack {
+                Text("Audio")
+                Spacer()
+                Text(formatMinutes(totals.audioMinutes))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+
+            HStack {
+                Text("Dictations")
+                Spacer()
+                Text("\(totals.successfulTranscriptions)")
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+
+            HStack {
+                Text("API calls")
+                Spacer()
+                Text(apiCallsText(totals: totals))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+
+            HStack {
+                Text("Est. OpenAI spend")
+                Spacer()
+                Text(formatUSD(totals.estimatedCostUSD))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.footnote)
+
+            HStack {
+                Text("Est. saved vs a typical subscription")
+                Spacer()
+                Text(formatUSD(savingsUSD))
+                    .foregroundStyle(savingsUSD > 0 ? Color.green.opacity(0.9) : .secondary)
+            }
+            .font(.footnote)
+
+            if let monthsWithUsage {
+                let monthWord = monthsWithUsage == 1 ? "month" : "months"
+                Text("Assumes \(monthsWithUsage) \(monthWord) of a ~\(formatUSD(OpenAIUsagePricing.alternativeMonthlyUSD))/mo subscription.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func apiCallsText(totals: UsageTotals) -> String {
+        "\(totals.transcriptionCalls) transcribe, \(totals.cleanupCalls) cleanup"
+    }
+
+    private func formatMinutes(_ minutes: Double) -> String {
+        if minutes <= 0 { return "0 min" }
+        if minutes < 1 {
+            let seconds = Int((minutes * 60).rounded())
+            return "\(seconds)s"
+        }
+        if minutes < 10 {
+            return String(format: "%.1f min", minutes)
+        }
+        return String(format: "%.0f min", minutes.rounded())
+    }
+
+    private func formatUSD(_ value: Double) -> String {
+        if value < 0.01 && value > 0 {
+            return String(format: "$%.4f", value)
+        }
+        return String(format: "$%.2f", value)
     }
 }
 

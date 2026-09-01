@@ -4,6 +4,7 @@ import XCTest
 final class AppErrorTests: XCTestCase {
     func testCodesAreStable() {
         XCTAssertEqual(AppError.recordingTooShort.code, "recording_too_short")
+        XCTAssertEqual(AppError.recordingTooLong.code, "recording_too_long")
         XCTAssertEqual(AppError.invalidAPIKey.code, "invalid_api_key")
         XCTAssertEqual(AppError.insufficientQuota(detail: nil).code, "insufficient_quota")
         XCTAssertEqual(AppError.rateLimited(detail: nil).code, "rate_limited")
@@ -14,6 +15,7 @@ final class AppErrorTests: XCTestCase {
     func testHUDMessagesStayShort() {
         let cases: [AppError] = [
             .recordingTooShort,
+            .recordingTooLong,
             .invalidAPIKey,
             .microphoneDenied(underlying: nil),
             .networkFailure(underlying: nil),

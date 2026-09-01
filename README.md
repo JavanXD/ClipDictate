@@ -51,19 +51,23 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 ## Features
 
 - **Menu bar first** — mic + **Dictate** status item; no Dock icon by default  
-- **Press-and-hold** global shortcut (configurable; default `Control + Space`)  
+- **Press-and-hold** global shortcut (configurable; default **Globe / Fn (hold)**). If the key does nothing, set Keyboard → “Press Globe key to” → **Do Nothing** and turn off system Dictation on the Globe key.
+- **2-minute recording cap** — soft HUD warning ~15s before the limit, then an intentional **3…2…1** countdown before auto-release → transcribe (audio is not dropped)  
 - **Tiny HUD** that never steals keyboard focus  
 - **OpenAI** transcription + optional cleanup presets / custom instructions  
 - **Auto mode** — sensible defaults; turn off only when you want to tune models, language, or shortcuts  
 - **Local history** of recent jobs (copy / delete)  
+- **Usage estimates** — local OpenAI spend in Settings (this month / all-time), plus a savings comparison vs a typical dictation subscription (~$15/mo); reset clears local estimates only  
 - **API key** stored encrypted in Application Support (no Keychain prompts on Development / ad-hoc builds)  
-- **Launch at login** via `SMAppService` (packaged `.app`)
+- **Launch at login** via `SMAppService` (packaged `.app` only — not `swift run`)
 
 ## Requirements
 
 - macOS 14+
 - Xcode / Swift 5.10+ toolchain
 - An [OpenAI API key](https://platform.openai.com/api-keys) with **API billing credit** for transcription
+
+The interface is English. Partial German, French, and Spanish translations exist; missing phrases stay in English.
 
 > ChatGPT Plus / Pro is **not** the same as API billing. ClipDictate calls the OpenAI API directly.
 
@@ -77,9 +81,12 @@ Download the latest `ClipDictate-x.x.x.dmg` from the [Releases](../../releases) 
 
 Then:
 
-1. Look near the clock for **mic + “Dictate”**
-2. Grant **Microphone** and **Input Monitoring**
+1. Look near the clock for **mic + “Dictate”** (overflow / Control Center can hide extras)
+2. Grant **Microphone** and **Input Monitoring** for the installed app
 3. Open Settings and paste an OpenAI API key with billing credit
+4. Optional: enable **Launch at login** under Settings → Startup (packaged app only)
+
+**Globe / Fn default:** if hold does nothing, set System Settings → Keyboard → “Press Globe key to” → **Do Nothing**, and disable the system Dictation shortcut on the Globe key.
 
 ### Build from source
 
@@ -92,9 +99,20 @@ cp Secrets/openai_api_key.txt.example Secrets/openai_api_key.txt
 
 ./scripts/verify.sh
 ./scripts/install-local.sh
+# or full loop: build, install, launch, optional menu-bar probe:
+./scripts/dev-loop.sh --runtime
 ```
 
 Grant **Microphone** and **Input Monitoring** once for `~/Applications/ClipDictate.app`.
+
+**Developer shortcuts**
+
+| Script | Purpose |
+|--------|---------|
+| `./scripts/dev-loop.sh [--runtime]` | verify → install release `.app` → launch (optional menu-bar probe) |
+| `./scripts/open-local.sh` | open installed app (`--args --show-settings` for Settings) |
+| `./scripts/check-local.sh` | non-destructive install health (version, binary match, login item) |
+| `./scripts/agent-smoke.sh` | verify + check-local + manual smoke checklist for releases |
 
 ### Make a release DMG locally
 
@@ -123,7 +141,7 @@ Hold shortcut → record → release → OpenAI transcribe
                  → optional cleanup → clipboard → Cmd+V
 ```
 
-1. Hold the global shortcut to record.  
+1. Hold the global shortcut to record (max **2 minutes**; countdown before auto-release).  
 2. Release to stop; ClipDictate uploads audio for transcription.  
 3. Optional cleanup runs as a second text-only pass.  
 4. Final text is copied. Paste with `Cmd+V` wherever you need it.
@@ -143,20 +161,19 @@ Hold shortcut → record → release → OpenAI transcribe
 |------|---------|
 | `Sources/ClipDictate/` | App source |
 | `Packaging/` | `Info.plist`, icons, local entitlements |
-| `scripts/` | `verify.sh`, `install-local.sh`, `package-app.sh`, `package-dmg.sh` |
+| `scripts/` | `verify.sh`, `install-local.sh`, `dev-loop.sh`, `check-local.sh`, `open-local.sh`, `agent-smoke.sh`, `package-app.sh`, `package-dmg.sh` |
 | `docs/images/` | README screenshots |
 | `docs/cleanup-prompt.md` | Cleanup system prompt reference |
-| `docs/cost-roi-v2.md` | App Store pricing notes |
+| `docs/usage-estimates.md` | How in-app usage estimates are calculated |
+| `AGENTS.md` | Agent / automation onboarding (verify, skills, release) |
 | `Secrets/*.example` | Templates for local secrets (real files are gitignored) |
 | `CHANGELOG.md` | Release notes source for GitHub Releases |
-| `TODO.md` | Open work (permissions, smoke, daily-driver) |
-| `TODO_APPSTORE.md` | Future App Store / monetization |
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Please read [SECURITY.md](SECURITY.md) before reporting vulnerabilities.
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md). Please read [SECURITY.md](SECURITY.md) before reporting vulnerabilities.
 
-Ideas that help most right now: reliability of the hold → transcribe → clipboard path, clearer permission UX, and packaging edge cases on recent macOS.
+Bugs and ideas: [GitHub Issues](https://github.com/JavanXD/ClipDictate/issues). The most useful contributions are reliability of the hold → transcribe → clipboard path, clearer permission UX, and packaging edge cases on recent macOS.
 
 ## License
 

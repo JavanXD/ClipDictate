@@ -15,7 +15,12 @@ final class TranscriptCleanupService {
         }
     }
 
-    func cleanup(job: TranscriptJob, settings: AppSettings) async throws -> TranscriptJob {
+    struct CleanupOutcome {
+        var job: TranscriptJob
+        var usage: RecordedAPIUsage
+    }
+
+    func cleanup(job: TranscriptJob, settings: AppSettings) async throws -> CleanupOutcome {
         let apiKey = try APIKeyResolver.resolve(reference: settings.apiKeyReference)
 
         guard let raw = job.rawTranscript, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -164,7 +169,14 @@ final class TranscriptCleanupService {
                 let message: Message
             }
 
+            struct Usage: Decodable {
+                let prompt_tokens: Int?
+                let completion_tokens: Int?
+                let total_tokens: Int?
+            }
+
             let choices: [Choice]
+            let usage: Usage?
         }
 
         let decoded: Response
@@ -185,7 +197,25 @@ final class TranscriptCleanupService {
         updated.cleanedTranscript = cleaned
         updated.status = .postProcessing
         updated.errorMessage = nil
-        return updated
+
+        let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
+            model: settings.cleanupModel,
+            promptTokens: decoded.usage?.prompt_tokens,
+            completionTokens: decoded.usage?.completion_tokens,
+            rawCharacterCount: raw.count
+        )
+
+        let usage = RecordedAPIUsage(
+            kind: .cleanup,
+            model: settings.cleanupModel,
+            audioSeconds: nil,
+            promptTokens: estimate.promptTokens,
+            completionTokens: estimate.completionTokens,
+            estimatedCostUSD: estimate.usd,
+            costSource: estimate.source
+        )
+
+        return CleanupOutcome(job: updated, usage: usage)
     }
 }
 
