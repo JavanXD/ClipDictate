@@ -84,6 +84,16 @@ struct HotkeyShortcut: Equatable {
         return prefix + "\(keyText) \(Self.holdSuffix)"
     }
 
+    /// Shortcut without the “(hold)” suffix — for keycaps and short HUD/Settings labels.
+    func compactUserLabel() -> String {
+        let label = userLabel()
+        let suffix = " \(Self.holdSuffix)"
+        if label.hasSuffix(suffix) {
+            return String(label.dropLast(suffix.count))
+        }
+        return label
+    }
+
     /// Whether this shortcut is missing modifiers (likely to conflict with typing).
     /// Globe/Fn is valid alone because it is not a typing key.
     var isValidForGlobalCapture: Bool {

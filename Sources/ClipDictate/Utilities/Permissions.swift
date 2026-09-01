@@ -35,6 +35,19 @@ enum Permissions {
         openPrivacyPane(anchor: "Privacy_Microphone")
     }
 
+    /// Keyboard pane — Globe / Fn “Press Globe key to” lives here.
+    static func openKeyboardSettings() {
+        let candidates = [
+            "x-apple.systempreferences:com.apple.Keyboard-Settings.extension",
+            "x-apple.systempreferences:com.apple.preference.keyboard"
+        ]
+        for raw in candidates {
+            if let url = URL(string: raw), NSWorkspace.shared.open(url) {
+                return
+            }
+        }
+    }
+
     /// Reveal the installed `.app` so the user can add it via the Privacy list “+” button.
     static func revealApplicationBundle() {
         let candidates: [URL] = [

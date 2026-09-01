@@ -146,6 +146,14 @@ struct SettingsView: View {
                 }
 
                 SettingsCard(
+                    systemImage: "mic.fill",
+                    title: "Dictate",
+                    description: "Hold to record. Release to copy. Paste anywhere with ⌘V."
+                ) {
+                    dictateHowTo
+                }
+
+                SettingsCard(
                     systemImage: "key.fill",
                     title: "API key",
                     description: "Stays on this Mac. You need an OpenAI API key with credit. A ChatGPT plan does not pay for this."
@@ -208,6 +216,30 @@ struct SettingsView: View {
                     }
                 }
 
+                SettingsCard(
+                    systemImage: "eye",
+                    title: "Feedback",
+                    description: "On-screen HUD and optional sounds while dictating."
+                ) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Toggle("Show HUD", isOn: showHUDBinding)
+                            .onChange(of: appModel.settingsStore.settings.showHUD) { _, isEnabled in
+                                if isEnabled {
+                                    appModel.previewHUD()
+                                }
+                            }
+
+                        if appModel.settingsStore.settings.showHUD {
+                            Button("Preview HUD") {
+                                appModel.previewHUD()
+                            }
+                            .buttonStyle(.borderless)
+                        }
+
+                        Toggle("Play sounds", isOn: playSoundsBinding)
+                    }
+                }
+
                 if !autoModeDraft {
                     Group {
                         SettingsCard(
@@ -252,6 +284,12 @@ struct SettingsView: View {
                                         .font(.footnote)
                                         .foregroundStyle(.orange)
                                         .fixedSize(horizontal: false, vertical: true)
+                                    if currentHotkey.isFunctionKey {
+                                        Button("Open Keyboard Settings") {
+                                            Permissions.openKeyboardSettings()
+                                        }
+                                        .buttonStyle(.bordered)
+                                    }
                                 }
 
                                 if !hasAPIKey {
@@ -497,30 +535,6 @@ struct SettingsView: View {
                         }
 
                         SettingsCard(
-                            systemImage: "eye",
-                            title: "Feedback",
-                            description: "On-screen HUD and optional sounds while dictating."
-                        ) {
-                            VStack(alignment: .leading, spacing: 10) {
-                                Toggle("Show HUD", isOn: showHUDBinding)
-                                    .onChange(of: appModel.settingsStore.settings.showHUD) { _, isEnabled in
-                                        if isEnabled {
-                                            appModel.previewHUD()
-                                        }
-                                    }
-
-                                if appModel.settingsStore.settings.showHUD {
-                                    Button("Preview HUD") {
-                                        appModel.previewHUD()
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-
-                                Toggle("Play sounds", isOn: playSoundsBinding)
-                            }
-                        }
-
-                        SettingsCard(
                             systemImage: "doc.on.clipboard",
                             title: "Clipboard & history",
                             description: "How text is prepared for paste and how many transcripts to keep."
@@ -599,6 +613,61 @@ struct SettingsView: View {
                 }
             } else {
                 syncApiKeyStatusFromHealth()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var dictateHowTo: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(currentHotkey.compactUserLabel())
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.08))
+                    .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .stroke(Color.primary.opacity(0.14), lineWidth: 1)
+                    )
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Hold to record · release to copy")
+                        .font(.subheadline)
+                    Text("Copied to the clipboard — paste with ⌘V")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+
+            if currentHotkey.isFunctionKey {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("If the key does nothing, set Keyboard → “Press Globe key to” → Do Nothing, and turn off the system Dictation shortcut.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("Open Keyboard Settings") {
+                        Permissions.openKeyboardSettings()
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+
+            HStack(spacing: 12) {
+                if autoModeDraft {
+                    Button("Change shortcut…") {
+                        autoModeDraft = false
+                        appModel.settingsStore.update { $0.autoMode = false }
+                    }
+                    .buttonStyle(.borderless)
+                }
+                if appModel.settingsStore.settings.showHUD {
+                    Button("Preview HUD") {
+                        appModel.previewHUD()
+                    }
+                    .buttonStyle(.borderless)
+                }
             }
         }
     }

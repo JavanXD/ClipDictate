@@ -11,14 +11,14 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** Copied HUD is a clipboard toast (quoted snippet + Paste with ⌘V); recording HUD shows elapsed time. Globe / Fn hold; 2 min max with countdown. Typical install: `~/Applications/ClipDictate.app`.
-- **Next:** Optional manual only: Copied HUD snippet + paste hint UX; recording timer while holding; Usage panel after dictation; 2-min countdown; **reboot** after Launch at login.
+- **Current (0.1.11 + unreleased):** Copied HUD clipboard toast + recording timer. Settings **Dictate** how-to (shortcut keycap, Globe/Fn Keyboard Settings, Preview HUD); HUD/sounds visible in Auto mode. Globe / Fn hold; 2 min max. Typical install: `~/Applications/ClipDictate.app`.
+- **Next:** Smoke Settings Dictate card + hold → quoted Copied HUD. Optional: Usage panel; 2-min countdown; **reboot** after Launch at login.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
   - Verify PASS (88 tests) *(verified: 2026-09-01, this batch)*
   - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
-  - Installed `~/Applications/ClipDictate.app` via `./scripts/dev-loop.sh --runtime` *(2026-09-01)*
+  - Installed `~/Applications/ClipDictate.app` (Copied HUD restyle + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
   - Agent tooling: `AGENTS.md`, `scripts/agent-smoke.sh`, skill `globe-fn-setup` *(2026-09-01)*
   - HistoryStore + cleanup/teardown workflow unit tests *(this batch)*
 

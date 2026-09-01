@@ -57,6 +57,8 @@ final class HotkeyShortcutTests: XCTestCase {
             fromPreset
         )
         XCTAssertTrue(fromPreset.userLabel().contains("Globe") || fromPreset.userLabel().contains("Fn"))
+        XCTAssertEqual(fromPreset.compactUserLabel(), "Globe / Fn")
+        XCTAssertTrue(fromPreset.userLabel().contains(HotkeyShortcut.holdSuffix))
     }
 
     func testSpaceWithoutModifiersStillInvalid() {
