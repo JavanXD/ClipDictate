@@ -49,6 +49,62 @@ final class OpenAIUsagePricingTests: XCTestCase {
         XCTAssertEqual(estimate.completionTokens, 1_000_000)
     }
 
+    func testCleanupGpt4oUsesHigherTierRates() {
+        let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
+            model: "gpt-4o",
+            promptTokens: 1_000_000,
+            completionTokens: 1_000_000,
+            rawCharacterCount: 100
+        )
+        XCTAssertEqual(estimate.usd, 2.50 + 10.00, accuracy: 0.000_1)
+        XCTAssertEqual(estimate.source, .tokens)
+    }
+
+    func testChatTokenRatesMatchOpenAIListPrices() {
+        let mini = OpenAIUsagePricing.chatTokenRates(model: "gpt-4o-mini")
+        XCTAssertEqual(mini.inputPerMillion, 0.15, accuracy: 0.000_001)
+        XCTAssertEqual(mini.outputPerMillion, 0.60, accuracy: 0.000_001)
+
+        let full = OpenAIUsagePricing.chatTokenRates(model: "gpt-4o")
+        XCTAssertEqual(full.inputPerMillion, 2.50, accuracy: 0.000_001)
+        XCTAssertEqual(full.outputPerMillion, 10.00, accuracy: 0.000_001)
+    }
+
+    func testCleanupDerivesCompletionFromTotalTokens() {
+        let resolved = OpenAIUsagePricing.resolveCleanupTokenCounts(
+            promptTokens: 300,
+            completionTokens: nil,
+            totalTokens: 500,
+            rawCharacterCount: 400
+        )
+        XCTAssertEqual(resolved.promptTokens, 300)
+        XCTAssertEqual(resolved.completionTokens, 200)
+        XCTAssertEqual(resolved.source, .tokens)
+
+        let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
+            model: "gpt-4o-mini",
+            promptTokens: 300,
+            completionTokens: nil,
+            totalTokens: 500,
+            rawCharacterCount: 400
+        )
+        XCTAssertEqual(estimate.source, .tokens)
+        XCTAssertEqual(estimate.promptTokens, 300)
+        XCTAssertEqual(estimate.completionTokens, 200)
+    }
+
+    func testCleanupDerivesPromptFromTotalTokens() {
+        let resolved = OpenAIUsagePricing.resolveCleanupTokenCounts(
+            promptTokens: nil,
+            completionTokens: 120,
+            totalTokens: 420,
+            rawCharacterCount: 400
+        )
+        XCTAssertEqual(resolved.promptTokens, 300)
+        XCTAssertEqual(resolved.completionTokens, 120)
+        XCTAssertEqual(resolved.source, .tokens)
+    }
+
     func testCleanupFallsBackToCharacters() {
         let estimate = OpenAIUsagePricing.estimateCleanupCostUSD(
             model: "gpt-4o-mini",

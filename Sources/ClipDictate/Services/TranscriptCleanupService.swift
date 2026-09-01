@@ -202,6 +202,7 @@ final class TranscriptCleanupService {
             model: settings.cleanupModel,
             promptTokens: decoded.usage?.prompt_tokens,
             completionTokens: decoded.usage?.completion_tokens,
+            totalTokens: decoded.usage?.total_tokens,
             rawCharacterCount: raw.count
         )
 

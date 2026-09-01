@@ -14,16 +14,27 @@ Failed or cancelled jobs are not added.
 
 ## Rates used in the app
 
-Approximate OpenAI list prices (may drift; update `OpenAIUsagePricing` if they change):
+Approximate OpenAI **list** prices (standard API, not Batch or cached-input discounts). Implemented in `OpenAIUsagePricing.swift`.
 
-| Kind | Assumption |
-|------|------------|
-| Transcription (`gpt-4o-mini-transcribe`) | **$0.003** per minute of audio (duration fallback) |
-| Transcription (`gpt-4o-transcribe`, `whisper-1`, other) | **$0.006** per minute of audio |
-| Transcription with token `usage` | Token rates for that model, when present |
-| Cleanup (`gpt-4o-mini`-class) | ~$0.15 / $0.60 per 1M input/output tokens |
-| Cleanup (other chat models) | ~$2.50 / $10.00 per 1M input/output tokens |
-| Cleanup without token `usage` | Character → token fallback (~4 chars/token + a small prompt overhead) |
+**Source:** [OpenAI API pricing](https://platform.openai.com/docs/pricing) — verified **2026-09-01**.
+
+| Kind | Model(s) | Rate |
+|------|----------|------|
+| Transcription | `gpt-4o-mini-transcribe` | **$0.003** / minute of audio (duration fallback) |
+| Transcription | `gpt-4o-transcribe`, `whisper-1`, other | **$0.006** / minute of audio |
+| Transcription with token `usage` | `gpt-4o-mini-transcribe` | **$1.25** input / **$5.00** output per 1M tokens |
+| Transcription with token `usage` | `gpt-4o-transcribe` | **$2.50** input / **$10.00** output per 1M tokens |
+| Cleanup | `gpt-4o-mini` | **$0.15** input / **$0.60** output per 1M tokens |
+| Cleanup | `gpt-4o` | **$2.50** input / **$10.00** output per 1M tokens |
+| Cleanup without full token `usage` | any cleanup model | Character → token fallback (~4 chars/token + system-prompt overhead) |
+
+### Cleanup cost calculation order
+
+1. **Both** `prompt_tokens` and `completion_tokens` from the API → bill at model rates.
+2. **One side + `total_tokens`** → derive the missing side (`total − known`).
+3. **Otherwise** → estimate tokens from raw transcript length (conservative overhead for the system prompt).
+
+ClipDictate does **not** apply prompt-caching or Batch API discounts; real bills may be lower.
 
 Reset in Settings clears the **local** file only. It does not affect OpenAI billing.
 
