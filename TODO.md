@@ -16,6 +16,9 @@ Single living checklist. Order = priority.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
   - Verify PASS (88 tests) *(verified: 2026-09-01, this batch)*
   - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, this batch)*
+  - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
+  - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
+  - Installed `~/Applications/ClipDictate.app` via `./scripts/dev-loop.sh --runtime` *(2026-09-01)*
   - Agent tooling: `AGENTS.md`, `scripts/agent-smoke.sh`, skill `globe-fn-setup` *(2026-09-01)*
   - HistoryStore + cleanup/teardown workflow unit tests *(this batch)*
 
