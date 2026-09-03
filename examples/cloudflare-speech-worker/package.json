@@ -1,0 +1,11 @@
+{
+  "name": "clipdictate-speech-worker",
+  "private": true,
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "./deploy.sh"
+  },
+  "devDependencies": {
+    "wrangler": "^4.37.0"
+  }
+}

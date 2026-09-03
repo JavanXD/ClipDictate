@@ -4,7 +4,8 @@ All notable changes to ClipDictate are documented here.
 
 ## [Unreleased]
 
-- Self-hosted speech guide: [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md) — LocalAI, Speaches, whisper.cpp, LiteLLM, vLLM, and ClipDictate Custom server settings.
+- Speech API: **Cloudflare** preset (Worker URL + secret). Same OpenAI `/v1` adapter as Groq/Custom — Whisper via `@cf/openai/whisper-large-v3-turbo` (`whisper-1` alias) and optional cleanup via GLM Flash / Llama. Example Worker: [`examples/cloudflare-speech-worker`](examples/cloudflare-speech-worker). Do not point the app at `api.cloudflare.com/.../ai/run`.
+- Self-hosted speech guide: [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md) — LocalAI, Speaches, whisper.cpp, LiteLLM, vLLM, Cloudflare Worker, and ClipDictate Custom server settings.
 - Copied HUD is a clipboard toast: green **Copied to clipboard**, the result as a quoted snippet in body color, and **Paste with ⌘V**. Recording HUD shows a live elapsed timer (`0:12`). Settings → Preview HUD shows the success toast.
 - Settings **Dictate** card (always visible): current shortcut as a keycap, hold→copy→⌘V, Globe/Fn Keyboard Settings link, and Preview HUD. HUD/sound toggles stay available in Auto mode.
 - Menu bar popover: shortcut keycap, this-month usage, setup-gap banner, live recording timer / copied snippet + ⌘V, last-copy card with paste hint. Status item tints Rec / Copied / Error and shows a shortcut tooltip. Right-click adds History and Preview HUD. Popover stays on-screen when the extra is flush with the right edge of the display.

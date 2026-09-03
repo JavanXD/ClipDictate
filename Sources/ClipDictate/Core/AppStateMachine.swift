@@ -188,7 +188,7 @@ final class AppModel: ObservableObject {
             availableCleanupModels = ready.cleanupModels
             modelAvailabilityState = .ready
 
-            if settings.speechProviderID == .custom {
+            if settings.speechProvider.usesConfigurableBaseURL {
                 let typed = settings.apiBaseURL.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !typed.isEmpty,
                    let normalized = settings.customEndpointEvaluation.url?.absoluteString,
@@ -362,7 +362,7 @@ final class AppModel: ObservableObject {
             return
         }
 
-        if settings.speechProviderID == .custom,
+        if settings.speechProvider.usesConfigurableBaseURL,
            let message = settings.customEndpointEvaluation.errorMessage {
             let appError = AppError.transcriptionFailed(message: message)
             state = .error(appError)

@@ -2,11 +2,13 @@ import Foundation
 
 /// Cloud or local backend that speaks the OpenAI `/v1` audio + chat API.
 ///
-/// ClipDictate ships **OpenAI** as the default. Groq and a custom base URL share the
-/// same HTTP adapter (`POST /audio/transcriptions`, `POST /chat/completions`).
+/// ClipDictate ships **OpenAI** as the default. Groq, Cloudflare, and a custom
+/// base URL share the same HTTP adapter (`POST /audio/transcriptions`,
+/// `POST /chat/completions`).
 enum SpeechProviderID: String, Codable, CaseIterable, Identifiable {
     case openai
     case groq
+    case cloudflare
     case custom
 
     var id: String { rawValue }
@@ -29,6 +31,16 @@ struct SpeechProvider: Equatable, Identifiable {
 
     var defaultTranscriptionModel: String { transcriptionModels.first ?? "whisper-1" }
     var defaultCleanupModel: String { cleanupModels.first ?? "" }
+
+    /// Custom server and Cloudflare Worker use `AppSettings.apiBaseURL`.
+    var usesConfigurableBaseURL: Bool {
+        switch id {
+        case .custom, .cloudflare:
+            return true
+        case .openai, .groq:
+            return false
+        }
+    }
 
     static let openai = SpeechProvider(
         id: .openai,
@@ -71,6 +83,26 @@ struct SpeechProvider: Equatable, Identifiable {
         shortHelp: "Fast Whisper over the OpenAI-compatible API. Key is stored separately from OpenAI."
     )
 
+    static let cloudflare = SpeechProvider(
+        id: .cloudflare,
+        displayName: "Cloudflare",
+        defaultBaseURL: URL(string: "https://example.invalid/v1")!,
+        apiKeyReference: "cloudflare_api_key",
+        keyPlaceholder: "Worker secret",
+        transcriptionModels: [
+            "whisper-1",
+            "@cf/openai/whisper-large-v3-turbo"
+        ],
+        cleanupModels: [
+            "@cf/zai-org/glm-4.7-flash",
+            "@cf/meta/llama-3.1-8b-instruct-fast"
+        ],
+        allowsMissingAPIKey: false,
+        supportsBillingProbe: false,
+        helpURL: URL(string: "https://github.com/JavanXD/ClipDictate/tree/main/examples/cloudflare-speech-worker"),
+        shortHelp: "Your Cloudflare Worker. Deploy the example, then paste its HTTPS address and secret. Whisper plus optional cleanup on Workers AI."
+    )
+
     static let custom = SpeechProvider(
         id: .custom,
         displayName: "Custom server",
@@ -92,15 +124,16 @@ struct SpeechProvider: Equatable, Identifiable {
 
     /// Chat models from built-in providers; used to match `/models` listings on custom servers.
     static var knownChatModelCatalog: [String] {
-        openai.cleanupModels + groq.cleanupModels
+        openai.cleanupModels + groq.cleanupModels + cloudflare.cleanupModels
     }
 
-    static let all: [SpeechProvider] = [.openai, .groq, .custom]
+    static let all: [SpeechProvider] = [.openai, .groq, .cloudflare, .custom]
 
     static func named(_ id: SpeechProviderID) -> SpeechProvider {
         switch id {
         case .openai: return .openai
         case .groq: return .groq
+        case .cloudflare: return .cloudflare
         case .custom: return .custom
         }
     }

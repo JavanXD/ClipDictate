@@ -11,13 +11,18 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** Copied HUD + menu bar polish. Speech API: OpenAI default, Groq preset, **Custom server** (one URL + optional key + Check; transcribe + optional cleanup on same server). Typical install: `~/Applications/ClipDictate.app`.
-- **Next:** Optional: Usage panel; 2-min countdown; **reboot** after Launch at login.
-- **Docs:** Self-hosted OSS backends → [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md) *(shipped 2026-09-01)*.
+- **Current (0.1.11 + unreleased):** Copied HUD + menu bar polish. Speech API: OpenAI default, Groq, **Cloudflare** (Worker URL + secret; Whisper + optional GLM/Llama cleanup), **Custom server**. Typical install: `~/Applications/ClipDictate.app`.
+- **Next:** Hold→clipboard on Cloudflare (personal Worker URL + secret). Optional: **reboot** after Launch at login.
+- **Docs:** Self-hosted OSS + Cloudflare Worker → [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md). CF adapter spec → [`docs/specs/cloudflare-workers-stt.md`](docs/specs/cloudflare-workers-stt.md) *(implemented 2026-09-03)*.
+- [x] Cloudflare as Speech API provider (Whisper + cleanup LLM) via example Worker. *(app picker + `examples/cloudflare-speech-worker`)*
+- [x] Usage panel in Settings + History month summary. *(shipped 0.1.11; `SettingsView` Usage card, `UsageStore`)*
+- [x] 2-minute recording cap with soft warn + 3…2…1 HUD countdown. *(shipped 0.1.11; `RecordingLimits` + `AppStateMachine`)*
+- [x] Deploy example Worker + API smoke (models, WAV + AAC `.m4a` transcribe, Llama/GLM chat). *(2026-09-03: Workers AI adapter live; Bearer required; unauth `/v1/models` → 401. Personal URL/secret stay out of git.)*
+- [ ] Manual smoke: Settings → Cloudflare → Worker URL + secret → Check → hold→clipboard *(API path verified; in-app Check + dictate still needs you)*
 - [ ] Optional manual smoke: one self-hosted stack (e.g. Speaches or LocalAI) with Custom server — Settings → Auto off → Speech API → Check → dictation *(doc only; not verified in this session)*.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (118 tests) *(verified: 2026-09-01, custom cleanup on same server)*
-  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-01, custom cleanup UX — app left running)*
+  - Verify PASS (121 tests) *(2026-09-03, Cloudflare provider + example Worker; `./scripts/dev-loop.sh --runtime`)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-03, Cloudflare Settings wiring — app left running)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
   - Installed `~/Applications/ClipDictate.app` (menu bar popover + Copied HUD + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
@@ -79,6 +84,7 @@ open ~/Applications/ClipDictate.app --args --show-settings
 Possible App Store / sandbox / StoreKit notes (maintainer only) → [`TODO_APPSTORE.md`](TODO_APPSTORE.md)  
 Usage estimate rates → [`docs/usage-estimates.md`](docs/usage-estimates.md)  
 Self-hosted speech backends → [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md)  
+Cloudflare Workers STT (spec) → [`docs/specs/cloudflare-workers-stt.md`](docs/specs/cloudflare-workers-stt.md)  
 Cleanup prompt (reference) → [`docs/cleanup-prompt.md`](docs/cleanup-prompt.md)
 
 ### GitHub Releases (download path)

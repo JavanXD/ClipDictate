@@ -58,6 +58,9 @@ struct APIKeyHealth: Equatable {
     func detail(for provider: SpeechProvider) -> String {
         switch kind {
         case .idle:
+            if provider.id == .cloudflare {
+                return "Add your Worker address and secret, then click Check."
+            }
             if provider.id == .custom {
                 return "Enter the server address, then click Check."
             }
@@ -66,6 +69,8 @@ struct APIKeyHealth: Equatable {
             switch provider.id {
             case .custom:
                 return "Checking the server…"
+            case .cloudflare:
+                return "Checking the Worker…"
             case .groq:
                 return "Checking with Groq…"
             case .openai:
@@ -74,6 +79,9 @@ struct APIKeyHealth: Equatable {
         case .missing:
             if provider.id == .custom {
                 return "A key is optional for most local servers. Click Check to test the address."
+            }
+            if provider.id == .cloudflare {
+                return "Paste the Worker secret you set with wrangler, then click Save."
             }
             if provider.id == .groq {
                 return "Paste your Groq API key above, then click Save."
@@ -89,7 +97,7 @@ struct APIKeyHealth: Equatable {
         case .ready(let ready):
             var lines: [String] = []
             if ready.keySuffix.isEmpty {
-                lines.append(provider.id == .custom ? "The server is reachable." : "The API is reachable.")
+                lines.append(provider.usesConfigurableBaseURL ? "The server is reachable." : "The API is reachable.")
             } else {
                 lines.append("Your key works (ends in …\(ready.keySuffix)).")
             }
@@ -98,7 +106,7 @@ struct APIKeyHealth: Equatable {
             }
             if !ready.cleanupModels.isEmpty {
                 lines.append("Cleanup: \(ready.cleanupModels.joined(separator: ", ")).")
-            } else if provider.id == .custom {
+            } else if provider.usesConfigurableBaseURL {
                 lines.append("Cleanup needs POST /chat/completions (no chat models listed).")
             }
             if provider.supportsBillingProbe && !ready.keySuffix.isEmpty {

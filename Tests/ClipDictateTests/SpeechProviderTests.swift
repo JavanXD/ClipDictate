@@ -19,6 +19,33 @@ final class SpeechProviderTests: XCTestCase {
         XCTAssertFalse(settings.usesOpenAIUsageEstimates)
     }
 
+    func testCloudflareUsesSeparateKeySlotAndRequiresWorkerURL() {
+        var settings = AppSettings.default
+        settings.speechProviderID = .cloudflare
+        settings.apiKeyReference = SpeechProvider.cloudflare.apiKeyReference
+        settings.apiBaseURL = ""
+        XCTAssertTrue(SpeechProvider.cloudflare.usesConfigurableBaseURL)
+        XCTAssertNotEqual(settings.apiKeyReference, SpeechProvider.openai.apiKeyReference)
+        XCTAssertFalse(settings.usesOpenAIUsageEstimates)
+        XCTAssertFalse(settings.customEndpointEvaluation.isUsable)
+        XCTAssertNotNil(settings.customEndpointEvaluation.errorMessage)
+
+        settings.apiBaseURL = "https://clipdictate-speech.example.workers.dev"
+        XCTAssertTrue(settings.customEndpointEvaluation.isUsable)
+        XCTAssertEqual(
+            settings.customEndpointEvaluation.url?.absoluteString,
+            "https://clipdictate-speech.example.workers.dev/v1"
+        )
+        XCTAssertEqual(SpeechProvider.cloudflare.defaultTranscriptionModel, "whisper-1")
+        XCTAssertEqual(
+            SpeechProvider.cloudflare.defaultCleanupModel,
+            "@cf/zai-org/glm-4.7-flash"
+        )
+        XCTAssertThrowsError(
+            try OpenAICompatibleEndpoint.requireBaseURL(providerID: .cloudflare, customURL: "")
+        )
+    }
+
     func testCustomNormalizesHostToV1() {
         XCTAssertEqual(
             OpenAICompatibleEndpoint.normalize("127.0.0.1:8080")?.absoluteString,
@@ -93,6 +120,16 @@ final class SpeechProviderTests: XCTestCase {
         XCTAssertNil(evaluation.url?.password)
         XCTAssertNotNil(evaluation.warningMessage)
         XCTAssertFalse((evaluation.url?.absoluteString ?? "").contains("secret"))
+    }
+
+    func testGroqIgnoresCustomURLField() {
+        XCTAssertEqual(
+            OpenAICompatibleEndpoint.resolveBaseURL(
+                providerID: .groq,
+                customURL: "https://clipdictate-speech.example.workers.dev"
+            ),
+            SpeechProvider.groq.defaultBaseURL
+        )
     }
 
     func testOpenAIIgnoresCustomURLField() {

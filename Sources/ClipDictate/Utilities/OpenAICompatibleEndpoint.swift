@@ -14,12 +14,17 @@ enum OpenAICompatibleEndpoint {
 
     static func evaluate(providerID: SpeechProviderID, customURL: String) -> Evaluation {
         let provider = SpeechProvider.named(providerID)
-        if providerID != .custom {
+        if !provider.usesConfigurableBaseURL {
             return Evaluation(url: provider.defaultBaseURL)
         }
 
         let trimmed = customURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty {
+            if providerID == .cloudflare {
+                return Evaluation(
+                    errorMessage: "Add your Worker address, for example https://clipdictate-speech.your-subdomain.workers.dev"
+                )
+            }
             return Evaluation(url: provider.defaultBaseURL)
         }
         return evaluateCustom(trimmed)

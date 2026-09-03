@@ -188,7 +188,7 @@ final class OpenAIModelsClient {
         }
     }
 
-    static let cleanupModelKeywords = ["gpt", "llama", "qwen", "mistral", "gemma", "claude", "deepseek"]
+    static let cleanupModelKeywords = ["gpt", "llama", "qwen", "mistral", "gemma", "claude", "deepseek", "glm"]
 
     /// Prefer catalog IDs that the server actually lists; otherwise keyword matches; otherwise catalog defaults.
     static func matchModels(

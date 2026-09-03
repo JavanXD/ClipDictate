@@ -42,7 +42,8 @@ struct SettingsView: View {
     }
 
     private var isCustomEndpointUsable: Bool {
-        currentProvider.id != .custom || appModel.settingsStore.settings.customEndpointEvaluation.isUsable
+        !currentProvider.usesConfigurableBaseURL
+            || appModel.settingsStore.settings.customEndpointEvaluation.isUsable
     }
 
     private var isSetupComplete: Bool {
@@ -139,7 +140,7 @@ struct SettingsView: View {
 
                             StepRow(
                                 stepNumber: 3,
-                                title: currentProvider.id == .custom ? "Speech server" : "\(currentProvider.displayName) API key",
+                                title: currentProvider.usesConfigurableBaseURL ? "Speech server" : "\(currentProvider.displayName) API key",
                                 statusText: apiKeyStepStatusText,
                                 systemStatusImage: appModel.apiKeyHealth.systemImage,
                                 isComplete: isCustomEndpointUsable
@@ -148,6 +149,11 @@ struct SettingsView: View {
                             ) {
                                 if currentProvider.id == .custom {
                                     Text("Set the server address in Speech API below, then click Check. A key is optional for most local servers.")
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                } else if currentProvider.id == .cloudflare {
+                                    Text("Deploy the example Worker, then paste its HTTPS address and secret in Speech API below and click Check.")
                                         .font(.footnote)
                                         .foregroundStyle(.secondary)
                                         .fixedSize(horizontal: false, vertical: true)
@@ -191,7 +197,7 @@ struct SettingsView: View {
                             .disabled(appModel.isWorkflowBusy)
                         }
 
-                        if currentProvider.id == .custom {
+                        if currentProvider.usesConfigurableBaseURL {
                             customServerFields
                         }
 
@@ -203,7 +209,7 @@ struct SettingsView: View {
                                 || !isCustomEndpointUsable
                                 || appModel.apiKeyHealth.kind == .checking
 
-                            if currentProvider.id == .custom {
+                            if currentProvider.usesConfigurableBaseURL {
                                 Button(checkTitle) { checkSpeechAPI() }
                                     .buttonStyle(.borderedProminent)
                                     .disabled(checkDisabled)
@@ -229,14 +235,23 @@ struct SettingsView: View {
 
                         if let helpURL = currentProvider.helpURL {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("Need a key?")
+                                Text(currentProvider.id == .cloudflare ? "Need the Worker?" : "Need a key?")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
 
                                 HStack(spacing: 12) {
-                                    Link("Get an API key", destination: helpURL)
+                                    Link(
+                                        currentProvider.id == .cloudflare ? "Example Worker on GitHub" : "Get an API key",
+                                        destination: helpURL
+                                    )
                                     if currentProvider.id == .openai {
                                         Link("Add credit", destination: URL(string: "https://platform.openai.com/settings/organization/billing")!)
+                                    }
+                                    if currentProvider.id == .cloudflare {
+                                        Link(
+                                            "Workers AI docs",
+                                            destination: URL(string: "https://developers.cloudflare.com/workers-ai/")!
+                                        )
                                     }
                                 }
                             }
@@ -727,15 +742,28 @@ struct SettingsView: View {
 
         VStack(alignment: .leading, spacing: 8) {
             SettingsFormRow("Server") {
-                TextField("127.0.0.1:8000", text: customAPIBaseURLBinding)
+                TextField(
+                    currentProvider.id == .cloudflare
+                        ? "https://clipdictate-speech.your-subdomain.workers.dev"
+                        : "127.0.0.1:8000",
+                    text: customAPIBaseURLBinding
+                )
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { checkSpeechAPI() }
             }
 
-            SettingsFootnote("Your server must accept OpenAI speech requests (POST /audio/transcriptions). Cleanup is optional when the same server supports POST /chat/completions.")
+            if currentProvider.id == .cloudflare {
+                SettingsFootnote("Deploy examples/cloudflare-speech-worker, then paste the Worker HTTPS address. ClipDictate adds /v1. The Worker must accept POST /audio/transcriptions and, for cleanup, POST /chat/completions.")
+            } else {
+                SettingsFootnote("Your server must accept OpenAI speech requests (POST /audio/transcriptions). Cleanup is optional when the same server supports POST /chat/completions.")
+            }
 
             if typed.isEmpty {
-                SettingsFootnote("Empty uses \(SpeechProvider.custom.defaultBaseURL.absoluteString).")
+                if currentProvider.id == .cloudflare {
+                    SettingsFootnote("A Worker address is required.")
+                } else {
+                    SettingsFootnote("Empty uses \(SpeechProvider.custom.defaultBaseURL.absoluteString).")
+                }
             } else if evaluation.isUsable,
                       let normalized = evaluation.url?.absoluteString,
                       typed != normalized {
@@ -819,7 +847,7 @@ struct SettingsView: View {
     }
 
     private var apiKeyStepStatusText: String {
-        if currentProvider.id == .custom, !isCustomEndpointUsable {
+        if currentProvider.usesConfigurableBaseURL, !isCustomEndpointUsable {
             return "Fix address"
         }
         if !hasAPIKey {
@@ -1125,7 +1153,7 @@ struct SettingsView: View {
     }
 
     private var cleanupUnavailableMessage: String {
-        if currentProvider.id == .custom {
+        if currentProvider.usesConfigurableBaseURL {
             return "No chat models found on this server. Cleanup needs POST /chat/completions."
         }
         return "No cleanup models available for this API key."

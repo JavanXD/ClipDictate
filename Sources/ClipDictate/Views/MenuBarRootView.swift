@@ -94,7 +94,7 @@ struct MenuBarRootView: View {
             gaps.append("Input Monitoring")
         }
         let settings = appModel.settingsStore.settings
-        if settings.speechProviderID == .custom,
+        if settings.speechProvider.usesConfigurableBaseURL,
            !settings.customEndpointEvaluation.isUsable {
             gaps.append("Server address")
         }

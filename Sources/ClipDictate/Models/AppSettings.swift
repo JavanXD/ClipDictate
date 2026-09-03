@@ -24,9 +24,10 @@ struct AppSettings: Codable, Equatable {
     // Secret indirection (actual API key lives in SecureSecretStore / Application Support).
     var apiKeyReference: String
 
-    /// OpenAI (default), Groq, or a custom server URL.
+    /// OpenAI (default), Groq, Cloudflare Worker, or a custom server URL.
     var speechProviderID: SpeechProviderID
-    /// Used when `speechProviderID == .custom`. Empty → provider default (`http://127.0.0.1:8000/v1`).
+    /// Used when the provider has a configurable base URL (Custom / Cloudflare).
+    /// Custom: empty → `http://127.0.0.1:8000/v1`. Cloudflare: empty is an error until set.
     var apiBaseURL: String
 
     // Shortcut is stored as a human-readable string.

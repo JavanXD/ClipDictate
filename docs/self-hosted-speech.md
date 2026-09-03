@@ -16,15 +16,51 @@ ClipDictate caps recordings at **2 minutes** and uploads at most **25 MB** (Open
 
 | Your goal | Start here | Cleanup on same URL? | Mac notes |
 |-----------|------------|----------------------|-----------|
+| Hosted Whisper + cleanup without a local GPU | [Cloudflare Worker](#cloudflare-worker-workers-ai) | Yes | Settings preset **Cloudflare**; you deploy the example Worker |
 | One server for transcribe **and** cleanup | [LocalAI](#localai-full-stack) | Yes | Prefer native binary/DMG over Docker on Apple Silicon (Metal) |
 | Simple Docker transcribe-only | [Speaches](#speaches-whisper-only-docker) | No — disable Cleanup, or add [LiteLLM](#litellm-proxy-one-url-multiple-backends) | CPU image runs on M-series via Docker |
 | Fastest native Mac transcribe-only | [whisper.cpp server](#whispercpp-server-native-transcribe-only) | No | Build with Metal; no `/models` |
 | Wire Speaches + Ollama behind one address | [LiteLLM](#litellm-proxy-one-url-multiple-backends) | Yes (with config) | Runs in Docker or Python venv |
 | Linux/GPU Whisper API | [vLLM](#vllm-whisper-stt-gpufocused) | No (Whisper-only process) | macOS support is experimental |
 
-**Not self-hosted:** **Groq** is already a cloud preset in Settings (free tier with API key, fast Whisper + Llama cleanup). Use it when you want zero ops; this doc focuses on OSS you run yourself.
+**Not self-hosted on your Mac:** **Groq** (cloud preset, API key only) and **Cloudflare** (you deploy a Worker; inference runs on Workers AI). This doc also covers OSS you run yourself.
 
 **Does not work alone:** [Ollama](https://ollama.com) has chat models but **no** `POST /v1/audio/transcriptions`. Pair it with Speaches or whisper.cpp via LiteLLM, or use LocalAI instead.
+
+---
+
+## Cloudflare Worker (Workers AI)
+
+**Example:** [`examples/cloudflare-speech-worker`](../examples/cloudflare-speech-worker) · **Docs:** [whisper-large-v3-turbo](https://developers.cloudflare.com/workers-ai/models/whisper-large-v3-turbo/) · [GLM-4.7-Flash](https://developers.cloudflare.com/workers-ai/models/glm-4.7-flash/)
+
+Workers AI does **not** speak `POST /v1/audio/transcriptions`. The example Worker does: ClipDictate talks OpenAI `/v1`; the Worker calls `env.AI.run`. Do not point Settings at `api.cloudflare.com/.../ai/run`.
+
+| | |
+|---|---|
+| **Endpoints** | `POST /v1/audio/transcriptions`, `POST /v1/chat/completions`, `GET /v1/models` |
+| **Example address** | `https://clipdictate-speech.<account>.workers.dev` |
+| **Example models** | Transcribe: `whisper-1` (alias for turbo). Cleanup: `@cf/zai-org/glm-4.7-flash` |
+| **Cleanup** | Yes, same Worker |
+| **Hardware** | Cloudflare GPU; your Mac only uploads the clip |
+
+### Deploy
+
+```bash
+cd examples/cloudflare-speech-worker
+npx wrangler login
+npx wrangler secret put CLIPDICTATE_API_KEY
+npx wrangler deploy
+```
+
+In ClipDictate: **Speech API → Cloudflare**, paste the Worker HTTPS URL and the same secret, then **Check**.
+
+### Caveats
+
+- A Bearer secret is **required**. An open Worker can burn Neurons and receive audio.
+- Default capture is AAC `.m4a`. API smoke (2026-09-03): turbo accepted both 16 kHz WAV and AAC `.m4a` from `say`/`afconvert`.
+- ClipDictate’s 2-minute cap fits one `AI.run`. Do not byte-split compressed audio.
+- Usage USD estimates stay **OpenAI-only**. Cloudflare Neurons are billed on your Cloudflare account (10,000 free Neurons/day).
+- Design notes: [`docs/specs/cloudflare-workers-stt.md`](specs/cloudflare-workers-stt.md)
 
 ---
 

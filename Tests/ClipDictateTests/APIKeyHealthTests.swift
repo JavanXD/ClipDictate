@@ -48,6 +48,12 @@ final class APIKeyHealthTests: XCTestCase {
         XCTAssertFalse(detail.localizedCaseInsensitiveContains("openai"))
     }
 
+    func testIdleDetailForCloudflareAsksForWorker() {
+        let detail = APIKeyHealth.idle.detail(for: .cloudflare)
+        XCTAssertTrue(detail.localizedCaseInsensitiveContains("worker"))
+        XCTAssertFalse(detail.localizedCaseInsensitiveContains("openai"))
+    }
+
     func testKeySuffix() {
         XCTAssertEqual(OpenAIModelsClient.keySuffix("sk-abcRqsA"), "RqsA")
     }

@@ -12,6 +12,11 @@ xcuserdata/
 dist/
 *.dmg
 
+# Example Worker local install
+examples/**/node_modules/
+examples/**/.wrangler/
+examples/**/.dev.vars
+
 # Misc
 .DS_Store
 **/.DS_Store
