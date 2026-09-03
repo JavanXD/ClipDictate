@@ -411,7 +411,7 @@ struct SettingsView: View {
 
                         if canConfigureModels {
                             SettingsCard(
-                                systemImage: "mic.badge.waveform",
+                                systemImage: "waveform.badge.mic",
                                 title: "Transcription model",
                                 description: "Choose a faster or a higher-quality model."
                             ) {
@@ -530,7 +530,7 @@ struct SettingsView: View {
                             }
                         } else {
                             SettingsCard(
-                                systemImage: "mic.badge.waveform",
+                                systemImage: "waveform.badge.mic",
                                 title: "Transcription model",
                                 description: "Choose a faster or a higher-quality model."
                             ) {
@@ -635,6 +635,49 @@ struct SettingsView: View {
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                }
+
+                SettingsCard(
+                    systemImage: "hand.raised",
+                    title: "Spoken instructions",
+                    description: "Decide whether things you say can act as commands on the result."
+                ) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                        SettingsFormRow("Speech is") {
+                            Picker("", selection: spokenInstructionModeBinding) {
+                                ForEach(SpokenInstructionMode.allCases, id: \.self) { mode in
+                                    Text(mode.displayName).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                        }
+
+                        switch appModel.settingsStore.settings.spokenInstructionMode {
+                        case .verbatim:
+                            SettingsFootnote("Say “write an email about the delay” and you get those exact words on the clipboard — not a generated email.")
+
+                            Toggle("Discard AI output that rewrites your words", isOn: verbatimGuardEnabledBinding)
+                            SettingsFootnote("Safety net for cleanup: if the result no longer matches what you said, your words are copied instead. Discarded results are listed in History.")
+
+                        case .triggerPhrase:
+                            SettingsFormRow("Trigger phrase") {
+                                TextField(SpokenInstructionParser.defaultTriggerPhrase, text: instructionTriggerPhraseBinding)
+                                    .frame(maxWidth: 200)
+                            }
+
+                            SettingsFootnote("Everything after the trigger phrase runs as an instruction; everything before it is the content. Example: “Tom is late again. \(triggerPhrasePreview) turn this into a short polite email.”")
+
+                            Text("Anything picked up by the microphone can now change the result — including speech that is not yours.")
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if !hasCleanupCapableModel {
+                                SettingsFootnote("Needs a chat model (same server as cleanup). Without one, the instruction stays plain text.")
+                            }
+                        }
+                    }
                 }
 
                 SettingsCard(
@@ -1152,6 +1195,17 @@ struct SettingsView: View {
         appModel.modelAvailabilityState == .ready && appModel.availableCleanupModels.isEmpty
     }
 
+    /// Spoken instructions need the same chat endpoint that cleanup uses.
+    private var hasCleanupCapableModel: Bool {
+        !cleanupToggleDisabled
+    }
+
+    private var triggerPhrasePreview: String {
+        let phrase = appModel.settingsStore.settings.instructionTriggerPhrase
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (phrase.isEmpty ? SpokenInstructionParser.defaultTriggerPhrase : phrase) + ":"
+    }
+
     private var cleanupUnavailableMessage: String {
         if currentProvider.usesConfigurableBaseURL {
             return "No chat models found on this server. Cleanup needs POST /chat/completions."
@@ -1164,6 +1218,33 @@ struct SettingsView: View {
             get: { appModel.settingsStore.settings.cleanupEnabled },
             set: { newValue in
                 appModel.settingsStore.update { $0.cleanupEnabled = newValue }
+            }
+        )
+    }
+
+    private var spokenInstructionModeBinding: Binding<SpokenInstructionMode> {
+        Binding(
+            get: { appModel.settingsStore.settings.spokenInstructionMode },
+            set: { newValue in
+                appModel.settingsStore.update { $0.spokenInstructionMode = newValue }
+            }
+        )
+    }
+
+    private var instructionTriggerPhraseBinding: Binding<String> {
+        Binding(
+            get: { appModel.settingsStore.settings.instructionTriggerPhrase },
+            set: { newValue in
+                appModel.settingsStore.update { $0.instructionTriggerPhrase = newValue }
+            }
+        )
+    }
+
+    private var verbatimGuardEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { appModel.settingsStore.settings.verbatimGuardEnabled },
+            set: { newValue in
+                appModel.settingsStore.update { $0.verbatimGuardEnabled = newValue }
             }
         )
     }

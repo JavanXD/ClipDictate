@@ -31,82 +31,26 @@ final class TranscriptCleanupService {
         try OpenAICompatibleAuth.apply(to: &request, settings: settings)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
-        let languageHint: String = {
-            switch settings.languageMode {
-            case .auto:
-                return "the user's language"
-            case .fixed:
-                switch settings.fixedLanguage {
-                case .english:
-                    return "English"
-                case .german:
-                    return "German"
-                case .french:
-                    return "French"
-                case .spanish:
-                    return "Spanish"
-                case .italian:
-                    return "Italian"
-                case .portuguese:
-                    return "Portuguese"
-                case .dutch:
-                    return "Dutch"
-                case .polish:
-                    return "Polish"
-                case .turkish:
-                    return "Turkish"
-                case .japanese:
-                    return "Japanese"
-                case .korean:
-                    return "Korean"
-                case .chinese:
-                    return "Chinese"
-                }
-            }
-        }()
-
-        let commonSafety = """
-        Preserve meaning, formatting intent, and technical terms.
-        Do not invent content or add facts.
-        Return only the cleaned text.
-        """
-
-        let presetSystemInstruction: String = {
-            switch settings.cleanupPreset {
-            case .minimal:
-                return """
-                You clean up speech-to-text dictation for clipboard use.
-                The transcript language is \(languageHint).
-                Remove obvious speech disfluencies, repeated words, and accidental fragments.
-                \(commonSafety)
-                """
-            case .emailMessage:
-                return """
-                You clean up speech-to-text dictation for email/message use.
-                The transcript language is \(languageHint).
-                Remove disfluencies and repetitions, fix obvious grammar and punctuation.
-                Preserve meaning, intent, technical terms, and names.
-                Do not invent content.
-                Return only the cleaned text.
-                """
-            case .custom:
-                let custom = settings.cleanupCustomInstructions.trimmingCharacters(in: .whitespacesAndNewlines)
-                if custom.isEmpty {
-                    return "" // handled below with a specific error
-                }
-                return """
-                You clean up speech-to-text dictation for clipboard use.
-                The transcript language is \(languageHint).
-                \(custom)
-                \(commonSafety)
-                """
-            }
-        }()
-
-        if settings.cleanupPreset == .custom && presetSystemInstruction.isEmpty {
-            AppLogger.error("cleanup_input_error code=missing_custom_instructions")
-            throw AppError.cleanupFailed(message: "Custom cleanup selected, but no custom instructions were provided.")
+        // A spoken instruction only becomes an instruction when the user opted in; otherwise
+        // the whole transcript stays data to be cleaned.
+        let intent: CleanupPromptBuilder.Intent
+        let content: String
+        if settings.spokenInstructionMode.allowsSpokenInstructions,
+           let instruction = job.spokenInstruction?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !instruction.isEmpty {
+            intent = .executeSpokenInstruction(instruction)
+            content = job.instructionContent ?? raw
+        } else {
+            intent = .cleanup
+            content = raw
         }
+
+        let prompt = try CleanupPromptBuilder.build(
+            content: content,
+            intent: intent,
+            settings: settings,
+            fenceToken: CleanupPromptBuilder.newFenceToken()
+        )
 
         struct Message: Encodable {
             let role: String
@@ -119,19 +63,25 @@ final class TranscriptCleanupService {
             let messages: [Message]
         }
 
+        // Cleanup output tracks the input length; an instruction can produce much more text
+        // than was spoken, so it gets a higher floor.
+        let tokenBudget = intent.isSpokenInstruction
+            ? min(4_096, max(1_024, content.count + 512))
+            : max(512, min(4_096, (content.count / 2) + 256))
+
         let body = Body(
             model: settings.cleanupModel,
-            temperature: 0.2,
-            // Scale with input so long dictations are not silently truncated to empty/partial cleanup.
-            max_tokens: max(512, min(4_096, (raw.count / 2) + 256)),
+            temperature: intent.isSpokenInstruction ? 0.4 : 0.2,
+            max_tokens: tokenBudget,
             messages: [
-                .init(role: "system", content: presetSystemInstruction),
-                .init(role: "user", content: "Raw transcript:\n\(raw)")
+                .init(role: "system", content: prompt.system),
+                .init(role: "user", content: prompt.user)
             ]
         )
 
         request.httpBody = try JSONEncoder().encode(body)
-        AppLogger.info("cleanup_request model=\(settings.cleanupModel) raw_chars=\(raw.count)")
+        let mode = intent.isSpokenInstruction ? "spoken_instruction" : "cleanup"
+        AppLogger.info("cleanup_request model=\(settings.cleanupModel) mode=\(mode) content_chars=\(content.count)")
 
         let (data, http) = try await OpenAIHTTP.data(
             for: request,

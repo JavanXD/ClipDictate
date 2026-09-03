@@ -25,6 +25,9 @@ final class SettingsStore: ObservableObject {
     private static let cleanupCustomInstructionsKey = "cleanupCustomInstructions"
     private static let correctionsEnabledKey = "correctionsEnabled"
     private static let correctionsKey = "corrections"
+    private static let spokenInstructionModeKey = "spokenInstructionMode"
+    private static let instructionTriggerPhraseKey = "instructionTriggerPhrase"
+    private static let verbatimGuardEnabledKey = "verbatimGuardEnabled"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -58,6 +61,10 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.historyLength, forKey: historyLengthKey)
         defaults.set(settings.cleanupPreset.rawValue, forKey: cleanupPresetKey)
         defaults.set(settings.cleanupCustomInstructions, forKey: Self.cleanupCustomInstructionsKey)
+
+        defaults.set(settings.spokenInstructionMode.rawValue, forKey: Self.spokenInstructionModeKey)
+        defaults.set(settings.instructionTriggerPhrase, forKey: Self.instructionTriggerPhraseKey)
+        defaults.set(settings.verbatimGuardEnabled, forKey: Self.verbatimGuardEnabledKey)
 
         defaults.set(settings.correctionsEnabled, forKey: Self.correctionsEnabledKey)
         if let encoded = try? JSONEncoder().encode(settings.corrections) {
@@ -98,6 +105,15 @@ final class SettingsStore: ObservableObject {
         let cleanupPreset = AppSettings.CleanupPreset(rawValue: cleanupPresetRaw) ?? d.cleanupPreset
         let cleanupCustomInstructions = defaults.string(forKey: Self.cleanupCustomInstructionsKey) ?? d.cleanupCustomInstructions
 
+        // Unknown / missing mode falls back to `.verbatim`: never execute speech by accident.
+        let spokenInstructionModeRaw = defaults.string(forKey: Self.spokenInstructionModeKey) ?? d.spokenInstructionMode.rawValue
+        let spokenInstructionMode = SpokenInstructionMode(rawValue: spokenInstructionModeRaw) ?? d.spokenInstructionMode
+        let storedTriggerPhrase = defaults.string(forKey: Self.instructionTriggerPhraseKey) ?? d.instructionTriggerPhrase
+        let instructionTriggerPhrase = storedTriggerPhrase.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? d.instructionTriggerPhrase
+            : storedTriggerPhrase
+        let verbatimGuardEnabled = defaults.object(forKey: Self.verbatimGuardEnabledKey) as? Bool ?? d.verbatimGuardEnabled
+
         let correctionsEnabled = defaults.object(forKey: Self.correctionsEnabledKey) as? Bool ?? d.correctionsEnabled
         var corrections = d.corrections
         if let data = defaults.data(forKey: Self.correctionsKey),
@@ -125,6 +141,9 @@ final class SettingsStore: ObservableObject {
             cleanupPreset: cleanupPreset,
             correctionsEnabled: correctionsEnabled,
             corrections: corrections,
+            spokenInstructionMode: spokenInstructionMode,
+            instructionTriggerPhrase: instructionTriggerPhrase,
+            verbatimGuardEnabled: verbatimGuardEnabled,
             cleanupCustomInstructions: cleanupCustomInstructions
         )
     }

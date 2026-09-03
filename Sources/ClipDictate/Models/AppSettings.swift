@@ -20,6 +20,26 @@ enum FixedLanguage: String, Codable, CaseIterable {
     case chinese = "zh"
 }
 
+extension FixedLanguage {
+    /// English name used inside model prompts.
+    var promptName: String {
+        switch self {
+        case .english: return "English"
+        case .german: return "German"
+        case .french: return "French"
+        case .spanish: return "Spanish"
+        case .italian: return "Italian"
+        case .portuguese: return "Portuguese"
+        case .dutch: return "Dutch"
+        case .polish: return "Polish"
+        case .turkish: return "Turkish"
+        case .japanese: return "Japanese"
+        case .korean: return "Korean"
+        case .chinese: return "Chinese"
+        }
+    }
+}
+
 struct AppSettings: Codable, Equatable {
     // Secret indirection (actual API key lives in SecureSecretStore / Application Support).
     var apiKeyReference: String
@@ -66,6 +86,13 @@ struct AppSettings: Codable, Equatable {
     var correctionsEnabled: Bool
     var corrections: [TranscriptCorrection]
 
+    // Prompt-injection handling: whether spoken commands may be executed.
+    var spokenInstructionMode: SpokenInstructionMode
+    /// Phrase that marks the start of an instruction in `.triggerPhrase` mode.
+    var instructionTriggerPhrase: String
+    /// Discard post-processing output that no longer resembles what was said.
+    var verbatimGuardEnabled: Bool
+
     enum CleanupPreset: String, Codable, Equatable, CaseIterable {
         case minimal
         case emailMessage
@@ -98,8 +125,21 @@ extension AppSettings {
             cleanupPreset: .minimal,
             correctionsEnabled: false,
             corrections: [],
+            spokenInstructionMode: .verbatim,
+            instructionTriggerPhrase: SpokenInstructionParser.defaultTriggerPhrase,
+            verbatimGuardEnabled: true,
             cleanupCustomInstructions: ""
         )
+    }
+
+    /// Language name handed to cleanup prompts.
+    var languagePromptHint: String {
+        switch languageMode {
+        case .auto:
+            return "the user's language"
+        case .fixed:
+            return fixedLanguage.promptName
+        }
     }
 }
 

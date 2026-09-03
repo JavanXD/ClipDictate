@@ -41,15 +41,20 @@ final class OpenAITranscriptionClient {
             }
         }()
 
+        // Chat-style transcription models will otherwise act on commands in the audio
+        // ("write an email about…") and return generated text instead of the dictation.
+        let verbatimPrompt = TranscriptionPromptPolicy.prompt(for: settings)
+
         let audioData = try Data(contentsOf: audioURL)
         let mimeType = Self.mimeType(for: audioURL)
-        AppLogger.info("transcription_request model=\(model) audio_bytes=\(audioData.count) mime=\(mimeType)")
+        AppLogger.info("transcription_request model=\(model) audio_bytes=\(audioData.count) mime=\(mimeType) verbatim_prompt=\(verbatimPrompt != nil)")
 
         let body = Self.buildMultipartBody(
             boundary: boundary,
             fields: [
                 ("model", model),
-                languageParam.map { ("language", $0) }
+                languageParam.map { ("language", $0) },
+                verbatimPrompt.map { ("prompt", $0) }
             ].compactMap { $0 },
             fileFieldName: "file",
             fileName: audioURL.lastPathComponent,

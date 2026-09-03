@@ -619,20 +619,27 @@ final class AppModel: ObservableObject {
             guard sessionID == captureSessionID else { return }
             job = workingJob
 
+            // Route a marked spoken instruction before any model can act on it implicitly.
+            workingJob = Self.routeSpokenInstruction(in: workingJob, settings: settingsStore.settings)
+            job = workingJob
+
             // Defer ledger write until we have a non-empty clipboard candidate.
             let pendingTranscriptionUsage = transcription.usage
             var pendingCleanupUsage: RecordedAPIUsage?
 
-            if settingsStore.settings.cleanupEnabled {
+            let runsSpokenInstruction = workingJob.spokenInstruction != nil
+            if runsSpokenInstruction || settingsStore.settings.cleanupEnabled {
                 state = .postProcessing
-                AppLogger.info("state=postProcessing source=cleanup_enabled")
-                hudService.showProcessing("Cleaning up…")
+                let source = runsSpokenInstruction ? "spoken_instruction" : "cleanup_enabled"
+                AppLogger.info("state=postProcessing source=\(source)")
+                hudService.showProcessing(runsSpokenInstruction ? "Following instruction…" : "Cleaning up…")
                 do {
                     let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
                     workingJob = cleanup.job
                     pendingCleanupUsage = cleanup.usage
                     try Task.checkCancellation()
                     guard sessionID == captureSessionID else { return }
+                    workingJob = discardingInjectedRewrite(workingJob)
                     job = workingJob
                 } catch is CancellationError {
                     throw CancellationError()
@@ -737,7 +744,8 @@ final class AppModel: ObservableObject {
         case .recording, .transcribing, .postProcessing:
             return
         }
-        guard settingsStore.settings.cleanupEnabled else { return }
+        let retriesSpokenInstruction = job.spokenInstruction != nil
+        guard settingsStore.settings.cleanupEnabled || retriesSpokenInstruction else { return }
 
         guard let raw = job.rawTranscript,
               !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -747,16 +755,17 @@ final class AppModel: ObservableObject {
         stateResetTask = nil
 
         state = .postProcessing
-        hudService.showProcessing("Cleaning up…")
+        hudService.showProcessing(retriesSpokenInstruction ? "Following instruction…" : "Cleaning up…")
 
         var workingJob = job
         workingJob.status = .postProcessing
         workingJob.cleanedTranscript = nil
+        workingJob.verbatimGuardRejection = nil
         workingJob.errorMessage = nil
 
         do {
             let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
-            workingJob = cleanup.job
+            workingJob = discardingInjectedRewrite(cleanup.job)
             usageStore.record(cleanup.usage)
 
             // Local deterministic corrections ("memory") after cleanup.
@@ -806,6 +815,52 @@ final class AppModel: ObservableObject {
             hudService.showError("Unexpected error".loc)
             scheduleResetToIdle(after: 3.0)
         }
+    }
+
+    /// Pulls an explicitly marked instruction out of the transcript so it is handled
+    /// deliberately instead of leaking into the clipboard as already-executed output.
+    /// `rawTranscript` keeps the full verbatim text as the audit trail and fallback.
+    private static func routeSpokenInstruction(in job: TranscriptJob, settings: AppSettings) -> TranscriptJob {
+        guard settings.spokenInstructionMode.allowsSpokenInstructions,
+              let raw = job.rawTranscript
+        else { return job }
+
+        let parsed = SpokenInstructionParser.parse(
+            transcript: raw,
+            triggerPhrase: settings.instructionTriggerPhrase
+        )
+        guard let instruction = parsed.instruction else { return job }
+
+        var routed = job
+        routed.spokenInstruction = instruction
+        routed.instructionContent = parsed.content
+        AppLogger.info("spoken_instruction_detected instruction_chars=\(instruction.count) content_chars=\(parsed.content.count)")
+        return routed
+    }
+
+    /// Drops post-processing output that stopped resembling what was said, so a spoken
+    /// "write an email about…" cannot silently replace the dictation on the clipboard.
+    private func discardingInjectedRewrite(_ job: TranscriptJob) -> TranscriptJob {
+        guard settingsStore.settings.verbatimGuardEnabled else { return job }
+        // In instruction mode the rewrite is exactly what the user asked for.
+        guard job.spokenInstruction == nil else { return job }
+        guard let raw = job.rawTranscript, let candidate = job.cleanedTranscript else { return job }
+
+        let tolerance: VerbatimGuard.Tolerance = settingsStore.settings.cleanupPreset == .custom
+            ? .operatorTransform
+            : .cleanupOnly
+
+        guard case .rejected(let reason) = VerbatimGuard.evaluate(
+            raw: raw,
+            candidate: candidate,
+            tolerance: tolerance
+        ) else { return job }
+
+        AppLogger.error("verbatim_guard_rejected reason=\(reason) preset=\(settingsStore.settings.cleanupPreset.rawValue)")
+        var guarded = job
+        guarded.cleanedTranscript = nil
+        guarded.verbatimGuardRejection = reason
+        return guarded
     }
 
     private func copyToClipboard(_ text: String) throws {

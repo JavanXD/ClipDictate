@@ -25,6 +25,13 @@ struct TranscriptJob: Codable, Equatable, Identifiable {
 
     var modelUsed: String?
 
+    /// Instruction the user spoke after the trigger phrase (`.triggerPhrase` mode only).
+    var spokenInstruction: String?
+    /// Dictated content with the trigger phrase and instruction removed.
+    var instructionContent: String?
+    /// Reason the verbatim guard discarded model output and the raw transcript was copied.
+    var verbatimGuardRejection: String?
+
     init(
         audioDuration: TimeInterval?,
         sourceLanguage: String?,

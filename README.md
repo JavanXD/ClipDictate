@@ -56,6 +56,7 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 - **Tiny HUD** that never steals keyboard focus — on success, shows a short **quoted snippet** of what was copied
 - **Speech APIs** — **OpenAI** by default. Settings can switch to **Groq**, **Cloudflare** (your Worker), or a **custom server**. The server must speak OpenAI `POST /audio/transcriptions`; optional cleanup uses the same URL with `POST /chat/completions`. Each provider stores its own key; your local OpenAI key is left alone.  
 - **Self-hosted / free** — run LocalAI, Speaches, whisper.cpp, or LiteLLM on your Mac or LAN; or deploy the [Cloudflare Worker example](examples/cloudflare-speech-worker) for Workers AI Whisper + cleanup. See [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md). Groq’s free cloud tier is also available as a preset when you prefer not to host.  
+- **Spoken instructions stay text** — say “write an email about the delay” and you get those words, not a generated email. Chat-style transcription models otherwise answer audio that sounds like a request, even with cleanup off. Opt in via Settings → **Spoken instructions** → trigger-phrase mode when you *do* want a spoken instruction carried out. Details: [`docs/prompt-injection.md`](docs/prompt-injection.md)
 - **Auto mode** — sensible defaults; turn off only when you want to tune models, language, or shortcuts  
 - **Local history** of recent jobs (copy / delete)  
 - **Usage estimates** — local OpenAI spend in Settings (this month / all-time), plus a savings comparison vs a typical dictation subscription (~$15/mo); reset clears local estimates only  
@@ -147,9 +148,9 @@ Hold shortcut → record → release → transcribe (OpenAI by default)
 ```
 
 1. Hold the global shortcut to record (max **2 minutes**; countdown before auto-release).  
-2. Release to stop; ClipDictate uploads audio to the configured speech API.  
-3. Optional cleanup runs as a second text-only pass.  
-4. Final text is copied. Paste with `Cmd+V` wherever you need it.
+2. Release to stop; ClipDictate uploads audio to the configured speech API, asking for a verbatim transcript.  
+3. Optional cleanup runs as a second text-only pass, with the transcript fenced as untrusted data.  
+4. Final text is copied — but only if it still resembles what you said. Paste with `Cmd+V` wherever you need it.
 
 ## Privacy
 
@@ -158,7 +159,8 @@ Hold shortcut → record → release → transcribe (OpenAI by default)
 - Non-secret settings live in `UserDefaults`.  
 - API keys: encrypted local store, **one slot per provider**. For local builds, copy `Secrets/openai_api_key.txt.example` → `Secrets/openai_api_key.txt` (gitignored) or paste in Settings.  
 - Clipboard writes only after a successful final result.  
-- Transcript content is not logged by default.
+- Transcript content is not logged by default.  
+- Speech is treated as untrusted input: commands you dictate are not executed unless you turn on trigger-phrase mode. See [`docs/prompt-injection.md`](docs/prompt-injection.md).
 
 ## Project layout
 
@@ -168,7 +170,8 @@ Hold shortcut → record → release → transcribe (OpenAI by default)
 | `Packaging/` | `Info.plist`, icons, local entitlements |
 | `scripts/` | `verify.sh`, `install-local.sh`, `dev-loop.sh`, `check-local.sh`, `open-local.sh`, `agent-smoke.sh`, `package-app.sh`, `package-dmg.sh` |
 | `docs/images/` | README screenshots |
-| `docs/cleanup-prompt.md` | Cleanup system prompt reference |
+| `docs/cleanup-prompt.md` | Cleanup + spoken-instruction prompt reference |
+| `docs/prompt-injection.md` | Why spoken commands are not executed, and how to opt in |
 | `docs/usage-estimates.md` | How in-app usage estimates are calculated |
 | `docs/self-hosted-speech.md` | OSS / self-hosted OpenAI-compatible speech backends, plus Cloudflare Worker |
 | `examples/cloudflare-speech-worker/` | Workers AI adapter (Whisper + cleanup LLM) |

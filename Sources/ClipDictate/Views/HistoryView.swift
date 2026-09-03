@@ -100,7 +100,7 @@ private struct HistoryRow: View {
             }
         }()
 
-        let canRetryCleanup = appModel.settingsStore.settings.cleanupEnabled
+        let canRetryCleanup = (appModel.settingsStore.settings.cleanupEnabled || job.spokenInstruction != nil)
             && job.status == .error
             && hasRaw
             && !hasCleaned
@@ -151,6 +151,21 @@ private struct HistoryRow: View {
                     }
                 }
                 .font(.footnote)
+            }
+
+            if let rejection = job.verbatimGuardRejection {
+                Label(VerbatimGuard.explanation(for: rejection), systemImage: "hand.raised.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let instruction = job.spokenInstruction {
+                Label("Instruction: \(instruction)", systemImage: "wand.and.stars")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
 
             HStack(alignment: .center, spacing: 8) {
