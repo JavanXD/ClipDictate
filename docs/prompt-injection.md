@@ -7,10 +7,11 @@ not need cleanup to be enabled — the transcription model alone is enough.
 
 ## Why it happens without cleanup
 
-The default model, `gpt-4o-mini-transcribe`, is a chat model with an audio input, not a classic
-ASR model. Given audio that sounds like a request, it will sometimes answer the request rather
-than transcribe it. Anything the microphone picks up counts, including speech that is not yours
-(a meeting, a video, someone next to you).
+The default model, `gpt-transcribe` (and the legacy `gpt-4o-*-transcribe` family), is a
+chat-style transcription model with an audio input, not a classic ASR-only model. Given audio
+that sounds like a request, it will sometimes answer the request rather than transcribe it.
+Anything the microphone picks up counts, including speech that is not yours (a meeting, a
+video, someone next to you).
 
 `whisper-1` and self-hosted Whisper builds do not have this failure mode. They only transcribe.
 

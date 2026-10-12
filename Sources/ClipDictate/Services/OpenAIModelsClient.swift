@@ -104,9 +104,12 @@ final class OpenAIModelsClient {
             return APIKeyHealth(kind: .error(detail: "Could not reach the API to list models."))
         }
 
+        let preferredTranscription = provider.id == .openai
+            ? OpenAIModelCatalog.preferredTranscriptionModels
+            : provider.transcriptionModels
         let transcription = Self.matchModels(
             listed: modelIDs,
-            preferred: provider.transcriptionModels,
+            preferred: preferredTranscription,
             keywords: ["transcribe", "whisper"]
         )
         let cleanup = Self.resolveCleanupModels(

@@ -197,10 +197,18 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            if !availableTranscriptionModels.isEmpty,
-               !availableTranscriptionModels.contains(settingsStore.settings.transcriptionModel),
-               let first = availableTranscriptionModels.first {
-                settingsStore.update { $0.transcriptionModel = first }
+            if !availableTranscriptionModels.isEmpty {
+                let resolved = OpenAIModelCatalog.resolveTranscriptionModel(
+                    saved: settingsStore.settings.transcriptionModel,
+                    available: availableTranscriptionModels,
+                    providerID: settings.speechProviderID
+                )
+                if resolved != settingsStore.settings.transcriptionModel {
+                    AppLogger.info(
+                        "transcription_model_resolved from=\(settingsStore.settings.transcriptionModel) to=\(resolved)"
+                    )
+                    settingsStore.update { $0.transcriptionModel = resolved }
+                }
             }
 
             if !availableCleanupModels.isEmpty,
@@ -882,7 +890,7 @@ final class AppModel: ObservableObject {
 
     private func maybePromptOpenSettings(for error: AppError) {
         switch error {
-        case .invalidAPIKey, .insufficientQuota:
+        case .invalidAPIKey, .insufficientQuota, .modelUnavailable:
             NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)
         case .inputMonitoringDenied:
             NotificationCenter.default.post(name: .clipDictateOpenSettings, object: nil)

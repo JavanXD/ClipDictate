@@ -62,4 +62,35 @@ final class OpenAIAPIErrorTests: XCTestCase {
         """.data(using: .utf8)!
         XCTAssertTrue(OpenAIAPIError.isRetriableRateLimit(data: json, response: nil))
     }
+
+    func testMapsModelNotFound404() {
+        let json = """
+        {"error":{"message":"The model `gpt-4o-mini-transcribe` does not exist","type":"invalid_request_error","code":"model_not_found"}}
+        """.data(using: .utf8)!
+
+        let error = OpenAIAPIError.mapToAppError(
+            statusCode: 404,
+            data: json,
+            fallback: .transcriptionFailed(message: "x")
+        )
+
+        guard case .modelUnavailable(let detail) = error else {
+            return XCTFail("expected modelUnavailable, got \(error)")
+        }
+        XCTAssertEqual(error.code, "model_unavailable")
+        XCTAssertTrue(detail?.localizedCaseInsensitiveContains("settings") == true)
+    }
+
+    func testMapsModelNotFoundOn400() {
+        let json = """
+        {"error":{"message":"Model not found","type":"invalid_request_error","code":"model_not_found"}}
+        """.data(using: .utf8)!
+
+        let error = OpenAIAPIError.mapToAppError(
+            statusCode: 400,
+            data: json,
+            fallback: .transcriptionFailed(message: "x")
+        )
+        XCTAssertEqual(error.code, "model_unavailable")
+    }
 }

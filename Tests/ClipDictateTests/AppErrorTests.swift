@@ -10,6 +10,7 @@ final class AppErrorTests: XCTestCase {
         XCTAssertEqual(AppError.rateLimited(detail: nil).code, "rate_limited")
         XCTAssertEqual(AppError.inputMonitoringDenied.code, "input_monitoring_denied")
         XCTAssertEqual(AppError.emptyTranscript.code, "empty_transcript")
+        XCTAssertEqual(AppError.modelUnavailable(detail: nil).code, "model_unavailable")
     }
 
     func testHUDMessagesStayShort() {
@@ -23,6 +24,7 @@ final class AppErrorTests: XCTestCase {
             .rateLimited(detail: String(repeating: "x", count: 200)),
             .insufficientQuota(detail: String(repeating: "y", count: 200)),
             .transcriptionFailed(message: "long detail that should not appear in HUD"),
+            .modelUnavailable(detail: String(repeating: "z", count: 200)),
         ]
         for error in cases {
             XCTAssertLessThanOrEqual(

@@ -25,6 +25,17 @@ final class OpenAIUsagePricingTests: XCTestCase {
         XCTAssertEqual(perMinute, 0.006, accuracy: 0.000_000_1)
     }
 
+    func testGPTTranscribeUsesDurationListPrice() {
+        let estimate = OpenAIUsagePricing.estimateTranscriptionCostUSD(
+            model: "gpt-transcribe",
+            audioSeconds: 60,
+            promptTokens: 1_000_000,
+            completionTokens: 0
+        )
+        XCTAssertEqual(estimate.usd, 0.0045, accuracy: 0.000_000_1)
+        XCTAssertEqual(estimate.source, .duration)
+    }
+
     func testTranscriptionPrefersTokenUsageWhenPresent() {
         let estimate = OpenAIUsagePricing.estimateTranscriptionCostUSD(
             model: "gpt-4o-mini-transcribe",

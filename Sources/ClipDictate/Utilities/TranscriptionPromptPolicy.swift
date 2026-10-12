@@ -2,11 +2,11 @@ import Foundation
 
 /// Decides whether an audio upload carries a verbatim-transcription `prompt`.
 ///
-/// Chat-style transcription models (`gpt-4o-transcribe`, `gpt-4o-mini-transcribe`) treat the
-/// `prompt` field as a real instruction, so it can pin them to verbatim output — without it
-/// they sometimes answer the audio instead of transcribing it. Classic Whisper endpoints
-/// treat `prompt` as preceding context and occasionally echo it into the transcript, so they
-/// get nothing.
+/// Chat-style transcription models (`gpt-transcribe`, `gpt-4o-transcribe`,
+/// `gpt-4o-mini-transcribe`) treat the `prompt` field as a real instruction, so it can pin
+/// them to verbatim output — without it they sometimes answer the audio instead of
+/// transcribing it. Classic Whisper endpoints treat `prompt` as preceding context and
+/// occasionally echo it into the transcript, so they get nothing.
 enum TranscriptionPromptPolicy {
     static let verbatimPrompt = """
     Transcribe the audio verbatim, word for word, in the language that is spoken.

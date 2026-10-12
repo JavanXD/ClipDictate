@@ -11,8 +11,10 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** Prompt-injection handling (Settings → **Spoken instructions**). Copied HUD + menu bar polish. Speech API: OpenAI default, Groq, **Cloudflare** (Worker URL + secret; Whisper + optional GLM/Llama cleanup), **Custom server**. Typical install: `~/Applications/ClipDictate.app`.
-- **Next:** Manual smoke of both spoken-instruction modes. Hold→clipboard on Cloudflare (personal Worker URL + secret). Optional: **reboot** after Launch at login.
+- **Current (0.1.11 + unreleased):** OpenAI default transcription **`gpt-transcribe`** (legacy 4o-transcribe family shut off **2027-02-26** — see [`docs/openai-model-deprecations.md`](docs/openai-model-deprecations.md); forced one-shot remap kept). Prompt-injection handling (Settings → **Spoken instructions**). Copied HUD + menu bar polish. Speech API: OpenAI default, Groq, **Cloudflare** (Worker URL + secret; Whisper + optional GLM/Llama cleanup), **Custom server**. Typical install: `~/Applications/ClipDictate.app`.
+- **Next:** Manual smoke of both spoken-instruction modes. Hold→clipboard on Cloudflare (personal Worker URL + secret). Optional: **reboot** after Launch at login. *(OpenAI `gpt-transcribe` migration smoke cancelled — user declined.)*
+- [x] Robustness against OpenAI model deprecations. *(`OpenAIModelCatalog` + one-shot UserDefaults remap + live `/models` resolve + `AppError.modelUnavailable`; TTS unused — no impact; transcription defaults migrated to `gpt-transcribe`; unit tests in `OpenAIModelCatalogTests` / `OpenAIAPIErrorTests`)*
+- [x] Manual smoke: OpenAI `gpt-transcribe` hold→Copied→paste after install/migrate *(cancelled: user declined manual smoke for this migration; code + unit covered)*
 - [x] Spoken instructions are not executed unless opted in. *(verbatim default + verbatim transcription prompt + nonce-fenced cleanup prompt + `VerbatimGuard`; `SpokenInstructionMode`, `SpokenInstructionParser`, `CleanupPromptBuilder`, docs `docs/prompt-injection.md`; 160 unit tests PASS 2026-09-03)*
 - [ ] Manual smoke: **Transcribe only** — say "write an email to Tom about the delay" → clipboard holds those words, not an email *(unit-covered; needs your voice on the installed `.app`)*
 - [ ] Manual smoke: **Trigger phrase** — Settings → Spoken instructions → trigger mode → say "Tom is late again. Instruction: turn this into a short polite email" → clipboard holds the email *(unit-covered; needs your voice + a cleanup-capable chat model)*
@@ -26,8 +28,8 @@ Single living checklist. Order = priority.
 - [ ] Manual smoke: Settings → Cloudflare → Worker URL + secret → Check → hold→clipboard *(API path verified; in-app Check + dictate still needs you)*
 - [ ] Optional manual smoke: one self-hosted stack (e.g. Speaches or LocalAI) with Custom server — Settings → Auto off → Speech API → Check → dictation *(doc only; not verified in this session)*.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (161 tests) *(2026-09-03, spoken instructions + verbatim guard + Settings icon fix; `./scripts/dev-loop.sh --runtime`)*
-  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-09-03, `runtime OK — status item visible`, `activation=1`)*
+  - Verify PASS (175 tests) *(2026-10-12, OpenAI `gpt-transcribe` migration + model deprecation robustness; `./scripts/dev-loop.sh --runtime`)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-10-12, `runtime OK — status item visible`, `activation=1`)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
   - Installed `~/Applications/ClipDictate.app` (menu bar popover + Copied HUD + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
@@ -38,10 +40,11 @@ Single living checklist. Order = priority.
 
 ## 1b. Needs your decision
 
-- [ ] **Transcription model vs. hard verbatim guarantee.** `gpt-4o-mini-transcribe` (current default) is a chat model with audio input, so it can still answer speech that sounds like a request. The verbatim `prompt` makes that unlikely, not impossible. Options:
-  - **Keep `gpt-4o-mini-transcribe`** + verbatim prompt — best accuracy, small residual risk *(current)*
-  - **Switch default to `whisper-1`** — cannot follow instructions at all, so injection via speech is structurally impossible; weaker punctuation/formatting and no usage-token detail
+- [ ] **Transcription model vs. hard verbatim guarantee.** Default is now **`gpt-transcribe`** (OpenAI’s recommended file STT; also chat-style with `prompt`). The verbatim `prompt` makes answering-the-audio unlikely, not impossible. Options:
+  - **Keep `gpt-transcribe`** + verbatim prompt — recommended path until OpenAI changes again *(current)*
+  - **Prefer `whisper-1` while it lasts** (OpenAI shutoff **2027-02-26**) or Groq/Cloudflare Whisper — cannot follow instructions; weaker punctuation/formatting
   - **Leave it to you per session** — add a Settings hint next to Transcription model explaining the tradeoff instead of changing the default
+- [x] **Stay on legacy OpenAI IDs until shutoff?** *(decided 2026-10-12: **keep forced one-shot remap** — do not revert / do not make opt-in / do not allow legacy-until-shutoff as the install path. Settings can still list legacy IDs while `/v1/models` does; migration flag `openaiTranscriptionMigration_v1` stays as shipped.)*
 
 ---
 

@@ -11,6 +11,8 @@ enum AppError: Error {
     case timeout
     case emptyTranscript
     case transcriptionFailed(message: String)
+    /// Selected model is gone / renamed (404 or `model_not_found`). Recover in Settings.
+    case modelUnavailable(detail: String?)
     case cleanupFailed(message: String)
     case recordingTooShort
     case recordingTooLong
@@ -42,6 +44,8 @@ enum AppError: Error {
             return "Input Monitoring is required for the shortcut. Open Settings and turn it on.".loc
         case .transcriptionFailed(let message):
             return message
+        case .modelUnavailable(let detail):
+            return detail ?? "That model is no longer available. Pick another transcription model in Settings.".loc
         case .cleanupFailed(let message):
             return message
         case .hotkeySetupFailed(let message):
@@ -76,6 +80,8 @@ enum AppError: Error {
             return "Input Monitoring required".loc
         case .transcriptionFailed:
             return "Transcription failed".loc
+        case .modelUnavailable:
+            return "Model unavailable".loc
         case .cleanupFailed:
             return "Cleanup failed".loc
         case .hotkeySetupFailed:
@@ -95,6 +101,7 @@ enum AppError: Error {
         case .timeout: return "timeout"
         case .emptyTranscript: return "empty_transcript"
         case .transcriptionFailed: return "transcription_failed"
+        case .modelUnavailable: return "model_unavailable"
         case .cleanupFailed: return "cleanup_failed"
         case .recordingTooShort: return "recording_too_short"
         case .recordingTooLong: return "recording_too_long"

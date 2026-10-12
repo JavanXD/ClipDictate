@@ -48,11 +48,7 @@ struct SpeechProvider: Equatable, Identifiable {
         defaultBaseURL: URL(string: "https://api.openai.com/v1")!,
         apiKeyReference: "openai_api_key",
         keyPlaceholder: "sk-…",
-        transcriptionModels: [
-            "gpt-4o-mini-transcribe",
-            "gpt-4o-transcribe",
-            "whisper-1"
-        ],
+        transcriptionModels: OpenAIModelCatalog.preferredTranscriptionModels,
         cleanupModels: [
             "gpt-4o-mini",
             "gpt-4o"

@@ -110,7 +110,7 @@ extension AppSettings {
             speechProviderID: .openai,
             apiBaseURL: "",
             pushToTalkShortcut: HotkeyShortcut.Preset.globeFnHold.rawValue,
-            transcriptionModel: "gpt-4o-mini-transcribe",
+            transcriptionModel: OpenAIModelCatalog.recommendedFileTranscriptionModel,
             cleanupEnabled: false,
             cleanupModel: "gpt-4o-mini",
             languageMode: .auto,

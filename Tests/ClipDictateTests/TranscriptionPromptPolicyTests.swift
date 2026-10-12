@@ -3,7 +3,7 @@ import XCTest
 
 final class TranscriptionPromptPolicyTests: XCTestCase {
     func testChatStyleTranscriptionModelsGetTheVerbatimPrompt() {
-        for model in ["gpt-4o-transcribe", "gpt-4o-mini-transcribe", "GPT-4O-MINI-TRANSCRIBE"] {
+        for model in ["gpt-transcribe", "gpt-4o-transcribe", "gpt-4o-mini-transcribe", "GPT-4O-MINI-TRANSCRIBE"] {
             XCTAssertTrue(
                 TranscriptionPromptPolicy.followsTextPrompts(model: model),
                 "\(model) acts on prompt as an instruction"

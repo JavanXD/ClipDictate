@@ -25,6 +25,10 @@ enum OpenAIUsagePricing {
     /// USD per minute of audio. Matches `docs/usage-estimates.md`.
     static func transcriptionUSDPerMinute(model: String) -> Double {
         let normalized = model.lowercased()
+        if isGPTTranscribeFamily(normalized) {
+            // OpenAI list price for `gpt-transcribe` (duration-billed).
+            return 0.0045
+        }
         if normalized.contains("mini") {
             return 0.003
         }
@@ -77,13 +81,24 @@ enum OpenAIUsagePricing {
     }
 
     /// Token rates when transcription responses report token usage (gpt-4o*-transcribe).
+    /// `gpt-transcribe` is duration-priced only — ignore any token usage fields for estimates.
     private static func transcriptionTokenRates(model: String) -> (inputPerMillion: Double, outputPerMillion: Double)? {
         let normalized = model.lowercased()
         guard normalized.contains("transcribe") else { return nil }
+        if isGPTTranscribeFamily(normalized) {
+            return nil
+        }
         if normalized.contains("mini") {
             return (1.25, 5.00)
         }
         return (2.50, 10.00)
+    }
+
+    private static func isGPTTranscribeFamily(_ normalized: String) -> Bool {
+        normalized == "gpt-transcribe"
+            || normalized.hasPrefix("gpt-transcribe-")
+            || normalized == "gpt-live-transcribe"
+            || normalized.hasPrefix("gpt-live-transcribe-")
     }
 
     static func estimateCleanupCostUSD(

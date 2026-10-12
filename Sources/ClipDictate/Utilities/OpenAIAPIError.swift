@@ -94,6 +94,10 @@ enum OpenAIAPIError {
         let message = details.message ?? ""
         let combined = "\(code) \(type) \(message)".lowercased()
 
+        if isModelNotFound(code: code, type: type, message: message) {
+            return .modelUnavailable(detail: friendlyModelMessage(details))
+        }
+
         switch statusCode {
         case 401:
             return .invalidAPIKey
@@ -103,7 +107,7 @@ enum OpenAIAPIError {
             }
             return .transcriptionFailed(message: friendlyAccessMessage(details))
         case 404:
-            return .transcriptionFailed(message: friendlyModelMessage(details))
+            return .modelUnavailable(detail: friendlyModelMessage(details))
         case 429:
             if isInsufficientQuota(code: code, type: type, message: message) {
                 return .insufficientQuota(detail: friendlyQuotaMessage(details))
@@ -123,6 +127,15 @@ enum OpenAIAPIError {
             }
             return fallback
         }
+    }
+
+    static func isModelNotFound(code: String, type: String, message: String) -> Bool {
+        let hay = "\(code) \(type) \(message)".lowercased()
+        return code == "model_not_found"
+            || hay.contains("model_not_found")
+            || hay.contains("does not exist")
+            || hay.contains("model not found")
+            || (hay.contains("invalid model") && hay.contains("model"))
     }
 
     static func isInsufficientQuota(code: String, type: String, message: String) -> Bool {
@@ -165,9 +178,15 @@ enum OpenAIAPIError {
     }
 
     private static func friendlyModelMessage(_ details: Details) -> String {
+        let base: String
         if let message = details.message?.trimmingCharacters(in: .whitespacesAndNewlines), !message.isEmpty {
-            return message
+            base = message
+        } else {
+            base = "That model isn’t available anymore."
         }
-        return "That model wasn’t found. Pick another transcription model in Settings."
+        if base.localizedCaseInsensitiveContains("settings") {
+            return base
+        }
+        return "\(base) Pick another model in Settings."
     }
 }

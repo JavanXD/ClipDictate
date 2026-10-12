@@ -16,10 +16,11 @@ Failed or cancelled jobs are not added.
 
 Approximate OpenAI **list** prices (standard API, not Batch or cached-input discounts). Implemented in `OpenAIUsagePricing.swift`.
 
-**Source:** [OpenAI API pricing](https://platform.openai.com/docs/pricing) — verified **2026-09-01**.
+**Source:** [OpenAI API pricing](https://platform.openai.com/docs/pricing) — verified **2026-10-12** for `gpt-transcribe`; older 4o rates still used for legacy models.
 
 | Kind | Model(s) | Rate |
 |------|----------|------|
+| Transcription | `gpt-transcribe` (default) | **$0.0045** / minute of audio |
 | Transcription | `gpt-4o-mini-transcribe` | **$0.003** / minute of audio (duration fallback) |
 | Transcription | `gpt-4o-transcribe`, `whisper-1`, other | **$0.006** / minute of audio |
 | Transcription with token `usage` | `gpt-4o-mini-transcribe` | **$1.25** input / **$5.00** output per 1M tokens |

@@ -28,16 +28,42 @@ final class SettingsStore: ObservableObject {
     private static let spokenInstructionModeKey = "spokenInstructionMode"
     private static let instructionTriggerPhraseKey = "instructionTriggerPhrase"
     private static let verbatimGuardEnabledKey = "verbatimGuardEnabled"
+    /// One-shot remap of deprecated OpenAI transcription IDs (see `OpenAIModelCatalog`).
+    private static let openaiTranscriptionMigrationV1Key = "openaiTranscriptionMigration_v1"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         self.settings = Self.load(defaults: defaults)
+        applyOpenAITranscriptionMigrationIfNeeded()
     }
 
     @MainActor
     func update(_ transform: (inout AppSettings) -> Void) {
         var updated = settings
         transform(&updated)
+        settings = updated
+        persist()
+    }
+
+    /// Migrates persisted OpenAI transcription models that OpenAI has scheduled for shutdown.
+    /// Runs once per install so an intentional temporary stay on a still-listed legacy ID is possible.
+    private func applyOpenAITranscriptionMigrationIfNeeded() {
+        guard defaults.object(forKey: Self.openaiTranscriptionMigrationV1Key) == nil else { return }
+        defaults.set(true, forKey: Self.openaiTranscriptionMigrationV1Key)
+
+        guard settings.speechProviderID == .openai,
+              let migrated = OpenAIModelCatalog.migratedTranscriptionModel(
+                saved: settings.transcriptionModel,
+                providerID: .openai
+              ) else {
+            return
+        }
+
+        AppLogger.info(
+            "openai_model_migration from=\(settings.transcriptionModel) to=\(migrated)"
+        )
+        var updated = settings
+        updated.transcriptionModel = migrated
         settings = updated
         persist()
     }
