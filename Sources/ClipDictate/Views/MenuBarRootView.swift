@@ -26,6 +26,23 @@ struct MenuBarRootView: View {
                 .help("Open Settings to finish setup")
             }
 
+            if let updateBanner = updateAvailableBanner {
+                Button {
+                    OpenSettingsRouter.openSettings()
+                } label: {
+                    Label(updateBanner, systemImage: "arrow.down.circle")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(8)
+                        .background(Color.primary.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .disabled(isBusyPhase)
+                .help("Open Settings → Updates")
+            }
+
             pressedIndicator
                 .animation(.easeInOut(duration: 0.12), value: uiPhase)
 
@@ -83,6 +100,14 @@ struct MenuBarRootView: View {
             Spacer(minLength: 0)
             ShortcutKeycap(label: currentShortcut.compactUserLabel())
         }
+    }
+
+    private var updateAvailableBanner: String? {
+        guard appModel.updateCheckStore.hasUndismissedUpdate,
+              let update = appModel.updateCheckStore.availableUpdate else {
+            return nil
+        }
+        return "Update \(update.version.marketing) available"
     }
 
     private var setupMessage: String? {

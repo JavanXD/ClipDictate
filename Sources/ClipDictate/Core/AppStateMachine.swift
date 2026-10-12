@@ -26,6 +26,7 @@ final class AppModel: ObservableObject {
     let settingsStore: SettingsStore
     let historyStore: HistoryStore
     let usageStore: UsageStore
+    let updateCheckStore: UpdateCheckStore
 
     private let hotkeyService: HotkeyService
     private let audioCaptureService: AudioCaptureService
@@ -43,6 +44,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var recordingElapsedSeconds: TimeInterval = 0
     private var workflowTask: Task<Void, Never>?
     private var modelRefreshTask: Task<Void, Never>?
+    private var updateCheckTask: Task<Void, Never>?
     private var modelRefreshGeneration: UInt64 = 0
     /// Monotonic session id so press/release/permission races cannot act on stale capture.
     private var captureSessionID: UInt64 = 0
@@ -81,6 +83,7 @@ final class AppModel: ObservableObject {
         settingsStore: SettingsStore? = nil,
         historyStore: HistoryStore? = nil,
         usageStore: UsageStore? = nil,
+        updateCheckStore: UpdateCheckStore? = nil,
         hotkeyService: HotkeyService? = nil,
         audioCaptureService: AudioCaptureService? = nil,
         transcriptionClient: TranscriptionClient = OpenAITranscriptionClient(),
@@ -93,9 +96,11 @@ final class AppModel: ObservableObject {
         let resolvedSettingsStore = settingsStore ?? .init()
         let resolvedHistoryStore = historyStore ?? .init()
         let resolvedUsageStore = usageStore ?? .init()
+        let resolvedUpdateCheckStore = updateCheckStore ?? .init()
         self.settingsStore = resolvedSettingsStore
         self.historyStore = resolvedHistoryStore
         self.usageStore = resolvedUsageStore
+        self.updateCheckStore = resolvedUpdateCheckStore
         self.hotkeyService = hotkeyService ?? PressHoldGlobalHotkeyService()
         self.audioCaptureService = audioCaptureService ?? AVAudioEngineCaptureService()
         self.transcriptionClient = transcriptionClient
@@ -125,6 +130,10 @@ final class AppModel: ObservableObject {
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
+        resolvedUpdateCheckStore.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
+
         // Ensure global hotkey listening starts even if the popover isn't opened.
         DispatchQueue.main.async { [weak self] in
             self?.start()
@@ -145,6 +154,27 @@ final class AppModel: ObservableObject {
     func verifyAPIKeyAndLoadModels() async -> Bool {
         await refreshModelAvailabilityIfPossibleAsync()
         return apiKeyHealth.isUsableForDictation
+    }
+
+    /// Installed marketing + build from the running bundle.
+    var installedAppVersion: AppVersion {
+        AppVersion.fromBundle()
+    }
+
+    /// Asks public GitHub Releases for a newer version (unauthenticated).
+    @MainActor
+    func checkForUpdates() async {
+        updateCheckTask?.cancel()
+        let installed = installedAppVersion
+        updateCheckTask = Task { @MainActor in
+            await updateCheckStore.checkNow(installed: installed)
+        }
+        await updateCheckTask?.value
+    }
+
+    @MainActor
+    func dismissUpdateHint() {
+        updateCheckStore.dismissBadge()
     }
 
     private func refreshModelAvailabilityIfPossibleAsync() async {
@@ -962,6 +992,8 @@ final class AppModel: ObservableObject {
         workflowTask?.cancel()
         workflowTask = nil
         modelRefreshTask?.cancel()
+        updateCheckTask?.cancel()
+        updateCheckTask = nil
         pendingReleaseSessionID = nil
         isStartingCapture = false
         captureSessionID &+= 1

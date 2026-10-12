@@ -709,6 +709,8 @@ struct SettingsView: View {
                         }
                     }
                 }
+
+                updatesSettingsCard
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12)
@@ -886,6 +888,62 @@ struct SettingsView: View {
             return .orange
         case .idle, .missing:
             return .secondary
+        }
+    }
+
+    private var updatesSettingsCard: some View {
+        let updateStore = appModel.updateCheckStore
+        let installed = AppVersion.fromBundle()
+
+        return SettingsCard(
+            systemImage: "arrow.triangle.2.circlepath",
+            title: "Updates"
+        ) {
+            VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                SettingsFormRow("Installed") {
+                    Text(installed.displayString)
+                        .font(.body.monospacedDigit())
+                        .textSelection(.enabled)
+                }
+
+                Button {
+                    Task { @MainActor in
+                        await appModel.checkForUpdates()
+                    }
+                } label: {
+                    if updateStore.isChecking {
+                        Text("Checking…")
+                    } else {
+                        Text("Check for updates")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(updateStore.isChecking)
+
+                if let available = updateStore.availableUpdate {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Update available: \(available.version.displayString)")
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(.orange)
+
+                        HStack(spacing: 12) {
+                            Link("View release", destination: available.releaseURL)
+                            if let dmg = available.dmgURL {
+                                Link("Download DMG", destination: dmg)
+                            }
+                            Button("Dismiss") {
+                                appModel.dismissUpdateHint()
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                        .font(.footnote)
+                    }
+                } else if let status = updateStore.lastStatusMessage {
+                    Text(status)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
         }
     }
 
