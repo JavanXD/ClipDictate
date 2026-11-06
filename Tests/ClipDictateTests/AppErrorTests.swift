@@ -11,12 +11,14 @@ final class AppErrorTests: XCTestCase {
         XCTAssertEqual(AppError.inputMonitoringDenied.code, "input_monitoring_denied")
         XCTAssertEqual(AppError.emptyTranscript.code, "empty_transcript")
         XCTAssertEqual(AppError.modelUnavailable(detail: nil).code, "model_unavailable")
+        XCTAssertEqual(AppError.insufficientDiskSpace.code, "insufficient_disk_space")
     }
 
     func testHUDMessagesStayShort() {
         let cases: [AppError] = [
             .recordingTooShort,
             .recordingTooLong,
+            .insufficientDiskSpace,
             .invalidAPIKey,
             .microphoneDenied(underlying: nil),
             .networkFailure(underlying: nil),
@@ -40,6 +42,13 @@ final class AppErrorTests: XCTestCase {
             || AppError.invalidAPIKey.userFacingMessage.localizedCaseInsensitiveContains("key"))
         XCTAssertTrue(AppError.microphoneDenied(underlying: nil).userFacingMessage.localizedCaseInsensitiveContains("settings"))
         XCTAssertTrue(AppError.inputMonitoringDenied.userFacingMessage.localizedCaseInsensitiveContains("settings"))
+    }
+
+    func testDiskSpaceMessageDoesNotBlameMicrophone() {
+        let message = AppError.insufficientDiskSpace.userFacingMessage.lowercased()
+        XCTAssertTrue(message.contains("disk") || message.contains("storage"))
+        XCTAssertFalse(message.contains("microphone"))
+        XCTAssertEqual(AppError.insufficientDiskSpace.hudMessage, "Disk almost full")
     }
 
     func testQuotaMessageMentionsBillingNotChatGPTPlus() {

@@ -247,6 +247,24 @@ struct MenuBarRootView: View {
                     }
                     .buttonStyle(.borderless)
                     .help("Copy error message")
+
+                    if job.canRetryTranscription,
+                       appModel.pendingAudioStore.resolve(fileName: job.pendingAudioFileName) != nil {
+                        Button("Retry") {
+                            Task { await appModel.retryTranscription(for: job) }
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Re-upload this recording for transcription")
+
+                        Button {
+                            appModel.revealPendingAudio(for: job)
+                        } label: {
+                            Image(systemName: "folder")
+                                .font(.system(size: 13))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal recording in Finder")
+                    }
                 }
             }
         }

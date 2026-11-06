@@ -158,6 +158,75 @@ final class AppModelWorkflowTests: XCTestCase {
         XCTAssertFalse(harness.model.isWorkflowBusy)
     }
 
+    func testNetworkFailureKeepsPendingAudioAndRetrySucceeds() async throws {
+        let harness = makeHarness()
+        harness.transcription.mode = .fail(AppError.networkFailure(underlying: nil))
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected network error, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(error.code, AppError.networkFailure(underlying: nil).code)
+
+        let failedJob = try XCTUnwrap(harness.model.lastJob)
+        XCTAssertTrue(failedJob.canRetryTranscription)
+        XCTAssertNotNil(harness.model.pendingAudioStore.resolve(fileName: failedJob.pendingAudioFileName))
+        XCTAssertTrue(
+            (failedJob.errorMessage ?? "").contains("Retry from History"),
+            "error should hint at Retry: \(failedJob.errorMessage ?? "")"
+        )
+        XCTAssertEqual(harness.transcription.transcribeCount, 1)
+
+        harness.transcription.mode = .text("recovered after retry")
+        await harness.model.retryTranscription(for: failedJob)
+
+        await waitUntil(timeout: 2.0) {
+            if case .copied = harness.model.state { return true }
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        guard case .copied = harness.model.state else {
+            return XCTFail("expected copied after retry, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(harness.clipboard.lastCopied, "recovered after retry")
+        XCTAssertEqual(harness.transcription.transcribeCount, 2)
+        let copiedJob = try XCTUnwrap(harness.model.lastJob)
+        XCTAssertNil(copiedJob.pendingAudioFileName)
+        XCTAssertNil(harness.model.pendingAudioStore.resolve(fileName: failedJob.pendingAudioFileName))
+    }
+
+    func testDeleteHistoryJobRemovesPendingAudio() async throws {
+        let harness = makeHarness()
+        harness.transcription.mode = .fail(AppError.networkFailure(underlying: nil))
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        await harness.model.handleManualReleased()
+
+        await waitUntil(timeout: 2.0) {
+            if case .error = harness.model.state { return true }
+            return false
+        }
+
+        let failedJob = try XCTUnwrap(harness.model.lastJob)
+        let fileName = try XCTUnwrap(failedJob.pendingAudioFileName)
+        XCTAssertNotNil(harness.model.pendingAudioStore.resolve(fileName: fileName))
+
+        harness.model.deleteHistoryJob(failedJob.id)
+
+        XCTAssertNil(harness.model.pendingAudioStore.resolve(fileName: fileName))
+        XCTAssertFalse(harness.model.historyStore.jobs.contains { $0.id == failedJob.id })
+    }
+
     func testCleanupDisabledSkipsCleanupAndCopiesRaw() async {
         let harness = makeHarness()
         harness.model.settingsStore.update { $0.cleanupEnabled = false }
@@ -261,6 +330,54 @@ final class AppModelWorkflowTests: XCTestCase {
             if case .idle = harness.model.state { return true }
             return false
         }
+    }
+
+    func testCriticalDiskSpacePreflightDoesNotStartCapture() async {
+        let harness = makeHarness()
+        harness.model.diskSpaceLevelOverride = .critical
+
+        await harness.model.handleManualPressed()
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected disk space error, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(error.code, AppError.insufficientDiskSpace.code)
+        XCTAssertEqual(harness.capture.startCount, 0)
+        XCTAssertFalse(
+            (harness.model.lastJob?.errorMessage ?? "").localizedCaseInsensitiveContains("microphone")
+        )
+    }
+
+    func testLowDiskSpaceShowsRecordingCaption() async {
+        let hud = SpyHUDService()
+        let harness = makeHarness(hudService: hud)
+        harness.model.diskSpaceLevelOverride = .low
+
+        await harness.model.handleManualPressed()
+        guard case .recording = harness.model.state else {
+            return XCTFail("expected recording, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(harness.capture.startCount, 1)
+        XCTAssertTrue(hud.captions.contains(DiskSpace.lowDiskHUDCaption))
+
+        harness.model.prepareForTeardown(hideHUD: true)
+    }
+
+    func testOutOfSpaceCaptureErrorIsNotMicrophoneDenied() async {
+        let harness = makeHarness()
+        harness.capture.startError = NSError(
+            domain: NSCocoaErrorDomain,
+            code: NSFileWriteOutOfSpaceError,
+            userInfo: nil
+        )
+
+        await harness.model.handleManualPressed()
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected error, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(error.code, AppError.insufficientDiskSpace.code)
+        XCTAssertNotEqual(error.code, AppError.microphoneDenied(underlying: nil).code)
     }
 
     // MARK: - Spoken instructions / prompt injection
@@ -408,6 +525,9 @@ final class AppModelWorkflowTests: XCTestCase {
 
         let history = HistoryStore(fileURL: tempDir.appendingPathComponent("history.json"))
         let usage = UsageStore(fileURL: tempDir.appendingPathComponent("usage.json"))
+        let pendingAudio = PendingAudioStore(
+            directory: tempDir.appendingPathComponent("PendingAudio", isDirectory: true)
+        )
         let capture = ControllableAudioCaptureService()
         let transcription = MockTranscriptionClient()
         let cleanup = MockCleanupClient()
@@ -418,6 +538,7 @@ final class AppModelWorkflowTests: XCTestCase {
             settingsStore: settings,
             historyStore: history,
             usageStore: usage,
+            pendingAudioStore: pendingAudio,
             hotkeyService: hotkey,
             audioCaptureService: capture,
             transcriptionClient: transcription,
@@ -455,6 +576,8 @@ private final class ControllableAudioCaptureService: AudioCaptureService {
 
     var startDelayNanoseconds: UInt64 = 0
     var minimumDurationSeconds: TimeInterval = 0
+    /// When set, `startCapture` throws this error (after incrementing startCount).
+    var startError: Error?
     private(set) var startCount = 0
     private(set) var discardCount = 0
     private var startTime: Date?
@@ -464,6 +587,9 @@ private final class ControllableAudioCaptureService: AudioCaptureService {
         startTime = Date()
         if startDelayNanoseconds > 0 {
             try await Task.sleep(nanoseconds: startDelayNanoseconds)
+        }
+        if let startError {
+            throw startError
         }
         onInputLevel?(0.5)
     }
@@ -635,11 +761,14 @@ private final class CountingHotkeyService: HotkeyService {
 @MainActor
 private final class SpyHUDService: HUDService {
     private(set) var elapsedUpdates: [TimeInterval] = []
+    private(set) var captions: [String] = []
     var lastElapsed: TimeInterval? { elapsedUpdates.last }
 
     func showRecording() {}
     func updateRecordingLevel(_ level: Float) {}
-    func updateRecordingCaption(_ message: String) {}
+    func updateRecordingCaption(_ message: String) {
+        captions.append(message)
+    }
     func updateRecordingElapsed(_ seconds: TimeInterval) {
         elapsedUpdates.append(seconds)
     }

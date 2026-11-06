@@ -27,6 +27,7 @@ final class AppModel: ObservableObject {
     let historyStore: HistoryStore
     let usageStore: UsageStore
     let updateCheckStore: UpdateCheckStore
+    let pendingAudioStore: PendingAudioStore
 
     private let hotkeyService: HotkeyService
     private let audioCaptureService: AudioCaptureService
@@ -55,6 +56,8 @@ final class AppModel: ObservableObject {
     private let maxRecordingDurationSeconds: TimeInterval = RecordingLimits.maxDurationSeconds
     private var cancellables: Set<AnyCancellable> = []
     private var didRegisterLifecycleObservers = false
+    /// Test seam: overrides live volume free-space classification when set.
+    var diskSpaceLevelOverride: DiskSpace.Level?
 
     enum ModelAvailabilityState: Equatable {
         case idle
@@ -84,6 +87,7 @@ final class AppModel: ObservableObject {
         historyStore: HistoryStore? = nil,
         usageStore: UsageStore? = nil,
         updateCheckStore: UpdateCheckStore? = nil,
+        pendingAudioStore: PendingAudioStore? = nil,
         hotkeyService: HotkeyService? = nil,
         audioCaptureService: AudioCaptureService? = nil,
         transcriptionClient: TranscriptionClient = OpenAITranscriptionClient(),
@@ -97,10 +101,12 @@ final class AppModel: ObservableObject {
         let resolvedHistoryStore = historyStore ?? .init()
         let resolvedUsageStore = usageStore ?? .init()
         let resolvedUpdateCheckStore = updateCheckStore ?? .init()
+        let resolvedPendingAudioStore = pendingAudioStore ?? .init()
         self.settingsStore = resolvedSettingsStore
         self.historyStore = resolvedHistoryStore
         self.usageStore = resolvedUsageStore
         self.updateCheckStore = resolvedUpdateCheckStore
+        self.pendingAudioStore = resolvedPendingAudioStore
         self.hotkeyService = hotkeyService ?? PressHoldGlobalHotkeyService()
         self.audioCaptureService = audioCaptureService ?? AVAudioEngineCaptureService()
         self.transcriptionClient = transcriptionClient
@@ -133,6 +139,8 @@ final class AppModel: ObservableObject {
         resolvedUpdateCheckStore.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
             .store(in: &cancellables)
+
+        pruneOrphanPendingAudio()
 
         // Ensure global hotkey listening starts even if the popover isn't opened.
         DispatchQueue.main.async { [weak self] in
@@ -357,7 +365,56 @@ final class AppModel: ObservableObject {
     }
 
     func deleteHistoryJob(_ jobID: UUID) {
+        if let job = historyStore.jobs.first(where: { $0.id == jobID }) {
+            pendingAudioStore.delete(fileName: job.pendingAudioFileName)
+        }
         historyStore.delete(jobID: jobID)
+    }
+
+    func clearHistory() {
+        for job in historyStore.jobs {
+            pendingAudioStore.delete(fileName: job.pendingAudioFileName)
+        }
+        historyStore.clear()
+    }
+
+    func revealPendingAudio(for job: TranscriptJob) {
+        pendingAudioStore.revealInFinder(fileName: job.pendingAudioFileName)
+    }
+
+    /// Re-uploads saved audio for a job that failed before a transcript existed.
+    func retryTranscription(for job: TranscriptJob) async {
+        switch state {
+        case .idle, .copied, .error:
+            break
+        case .recording, .transcribing, .postProcessing:
+            return
+        }
+
+        guard job.canRetryTranscription,
+              let audioURL = pendingAudioStore.resolve(fileName: job.pendingAudioFileName)
+        else {
+            AppLogger.error("retry_transcription_missing_audio")
+            return
+        }
+
+        stateResetTask?.cancel()
+        stateResetTask = nil
+
+        state = .transcribing
+        hudService.showProcessing("Transcribing…")
+        AppLogger.info("state=transcribing source=retry_transcription")
+
+        // Retry is not tied to a capture session; bump so any stale press/release is ignored.
+        captureSessionID &+= 1
+        let sessionID = captureSessionID
+        await runTranscriptionPipeline(
+            sessionID: sessionID,
+            requireSessionMatch: false,
+            audioURL: audioURL,
+            seedJob: job,
+            deletePendingAudioOnCancel: false
+        )
     }
 
     /// Settings → Preview HUD (success toast, not an error).
@@ -411,6 +468,17 @@ final class AppModel: ObservableObject {
             return
         }
 
+        let diskLevel = diskSpaceLevelOverride ?? DiskSpace.currentLevel()
+        if diskLevel == .critical {
+            let appError = AppError.insufficientDiskSpace
+            state = .error(appError)
+            AppLogger.error("state=error source=recording_preflight code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            appendErrorJob(appError, duration: nil)
+            scheduleResetToIdle(after: 3.0)
+            return
+        }
+
         stateResetTask?.cancel()
         stateResetTask = nil
         cancelRecordingAutoStop()
@@ -444,6 +512,10 @@ final class AppModel: ObservableObject {
 
             startRecordingElapsedTicker(sessionID: sessionID)
             scheduleRecordingAutoStop()
+            if diskLevel == .low {
+                hudService.updateRecordingCaption(DiskSpace.lowDiskHUDCaption)
+                AppLogger.info("recording_disk_space level=low")
+            }
         } catch is CancellationError {
             guard sessionID == captureSessionID else { return }
             isStartingCapture = false
@@ -468,13 +540,14 @@ final class AppModel: ObservableObject {
             isStartingCapture = false
             pendingReleaseSessionID = nil
             audioCaptureService.discardCapture()
-            let appError = AppError.microphoneDenied(underlying: error)
+            let appError = DiskSpace.mapCaptureError(error)
             state = .error(appError)
             AppLogger.error("state=error source=recording_start code=\(appError.code)")
             hudService.showError(appError.hudMessage)
             appendErrorJob(appError, duration: nil)
             cancelRecordingAutoStop()
             scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
         }
     }
 
@@ -620,23 +693,23 @@ final class AppModel: ObservableObject {
     }
 
     private func stopCaptureAndTranscribe(sessionID: UInt64) async {
-        var job: TranscriptJob?
-
         do {
             try Task.checkCancellation()
             guard sessionID == captureSessionID else { return }
 
-            let audioURL = try await audioCaptureService.stopCaptureAndGetTempFile()
-            defer { try? FileManager.default.removeItem(at: audioURL) }
+            let tempURL = try await audioCaptureService.stopCaptureAndGetTempFile()
 
             try Task.checkCancellation()
-            guard sessionID == captureSessionID else { return }
+            guard sessionID == captureSessionID else {
+                try? FileManager.default.removeItem(at: tempURL)
+                return
+            }
 
             let durationString = String(format: "%.3f", audioCaptureService.lastDurationSeconds)
             AppLogger.info("audio_captured duration_s=\(durationString)")
             hudService.showProcessing("Transcribing…")
 
-            var workingJob = TranscriptJob(
+            var seedJob = TranscriptJob(
                 audioDuration: audioCaptureService.lastDurationSeconds,
                 sourceLanguage: settingsStore.settings.languageMode == .fixed ? settingsStore.settings.fixedLanguage.rawValue : "auto",
                 status: TranscriptJobStatus.transcribing,
@@ -645,7 +718,82 @@ final class AppModel: ObservableObject {
                 cleanedTranscript: nil,
                 errorMessage: nil
             )
-            job = workingJob
+
+            do {
+                let fileName = try pendingAudioStore.promote(tempURL: tempURL, jobID: seedJob.id)
+                seedJob.pendingAudioFileName = fileName
+            } catch {
+                try? FileManager.default.removeItem(at: tempURL)
+                throw DiskSpace.mapCaptureError(error)
+            }
+
+            guard let audioURL = pendingAudioStore.resolve(fileName: seedJob.pendingAudioFileName) else {
+                throw AppError.transcriptionFailed(message: "Recording file is missing.")
+            }
+
+            await runTranscriptionPipeline(
+                sessionID: sessionID,
+                requireSessionMatch: true,
+                audioURL: audioURL,
+                seedJob: seedJob,
+                deletePendingAudioOnCancel: true
+            )
+        } catch is CancellationError {
+            AppLogger.info("transcribe_flow_cancelled session=\(sessionID) phase=capture")
+            audioCaptureService.discardCapture()
+            if sessionID == captureSessionID {
+                switch state {
+                case .transcribing, .postProcessing, .recording:
+                    state = .idle
+                    hudService.hide()
+                default:
+                    break
+                }
+            }
+        } catch let appError as AppError {
+            guard sessionID == captureSessionID else { return }
+            recordFailedJob(nil, error: appError, duration: audioCaptureService.lastDurationSeconds)
+            state = .error(appError)
+            AppLogger.error("state=error source=transcribe_flow phase=capture code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            scheduleResetToIdle(after: 3.0)
+            maybePromptOpenSettings(for: appError)
+        } catch {
+            guard sessionID == captureSessionID else { return }
+            let appError = AppError.unknown(underlying: error)
+            recordFailedJob(nil, error: appError, duration: audioCaptureService.lastDurationSeconds)
+            state = .error(appError)
+            AppLogger.error("state=error source=transcribe_flow phase=capture code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            scheduleResetToIdle(after: 3.0)
+        }
+    }
+
+    /// Shared upload → cleanup → clipboard path for a fresh capture or Retry transcription.
+    private func runTranscriptionPipeline(
+        sessionID: UInt64,
+        requireSessionMatch: Bool,
+        audioURL: URL,
+        seedJob: TranscriptJob,
+        deletePendingAudioOnCancel: Bool
+    ) async {
+        var job: TranscriptJob? = seedJob
+        var workingJob = seedJob
+        workingJob.status = .transcribing
+        workingJob.errorMessage = nil
+        workingJob.cleanedTranscript = nil
+        workingJob.verbatimGuardRejection = nil
+        workingJob.spokenInstruction = nil
+        workingJob.instructionContent = nil
+        workingJob.rawTranscript = nil
+        workingJob.modelUsed = settingsStore.settings.transcriptionModel
+        job = workingJob
+
+        do {
+            try Task.checkCancellation()
+            if requireSessionMatch {
+                guard sessionID == captureSessionID else { return }
+            }
 
             let transcription = try await transcriptionClient.transcribe(
                 audioURL: audioURL,
@@ -653,15 +801,17 @@ final class AppModel: ObservableObject {
                 settings: settingsStore.settings
             )
             workingJob = transcription.job
+            // Keep the pending audio reference across the API response.
+            workingJob.pendingAudioFileName = seedJob.pendingAudioFileName
             try Task.checkCancellation()
-            guard sessionID == captureSessionID else { return }
+            if requireSessionMatch {
+                guard sessionID == captureSessionID else { return }
+            }
             job = workingJob
 
-            // Route a marked spoken instruction before any model can act on it implicitly.
             workingJob = Self.routeSpokenInstruction(in: workingJob, settings: settingsStore.settings)
             job = workingJob
 
-            // Defer ledger write until we have a non-empty clipboard candidate.
             let pendingTranscriptionUsage = transcription.usage
             var pendingCleanupUsage: RecordedAPIUsage?
 
@@ -674,15 +824,17 @@ final class AppModel: ObservableObject {
                 do {
                     let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
                     workingJob = cleanup.job
+                    workingJob.pendingAudioFileName = seedJob.pendingAudioFileName
                     pendingCleanupUsage = cleanup.usage
                     try Task.checkCancellation()
-                    guard sessionID == captureSessionID else { return }
+                    if requireSessionMatch {
+                        guard sessionID == captureSessionID else { return }
+                    }
                     workingJob = discardingInjectedRewrite(workingJob)
                     job = workingJob
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
-                    // Cleanup is optional relative to the raw transcript — fall back so the user still gets text.
                     AppLogger.error("cleanup_fallback source=transcribe_flow reason=\((error as? AppError)?.code ?? "unknown")")
                     workingJob.cleanedTranscript = nil
                     workingJob.errorMessage = nil
@@ -690,7 +842,6 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            // Local deterministic corrections ("memory").
             if settingsStore.settings.correctionsEnabled,
                !settingsStore.settings.corrections.isEmpty,
                let rawOrClean = (workingJob.cleanedTranscript ?? workingJob.rawTranscript) {
@@ -704,10 +855,12 @@ final class AppModel: ObservableObject {
                 }
             }
 
-            // Prefer non-empty cleaned text; never let an empty cleaned string shadow raw.
             let trimmedFinalString = Self.preferredClipboardText(from: workingJob)
             guard !trimmedFinalString.isEmpty else {
-                workingJob.errorMessage = AppError.emptyTranscript.userFacingMessage
+                workingJob.errorMessage = Self.userFacingErrorMessage(
+                    for: .emptyTranscript,
+                    hasPendingAudio: workingJob.pendingAudioFileName != nil
+                )
                 workingJob.status = .error
                 job = workingJob
                 lastJob = workingJob
@@ -722,21 +875,36 @@ final class AppModel: ObservableObject {
             try copyToClipboard(trimmedFinalString)
             hudService.showCopied(snippet: trimmedFinalString)
 
+            let pendingName = workingJob.pendingAudioFileName
             workingJob.status = .copied
             workingJob.errorMessage = nil
-            historyStore.append(job: workingJob, keepLast: settingsStore.settings.historyLength)
+            workingJob.pendingAudioFileName = nil
+            pendingAudioStore.delete(fileName: pendingName)
+            _ = historyStore.upsert(job: workingJob, keepLast: settingsStore.settings.historyLength)
+            pruneOrphanPendingAudio()
             AppLogger.info("state=copied job_status=\(workingJob.status.rawValue)")
 
             lastJob = workingJob
             job = workingJob
             state = .copied
             scheduleResetToIdle(after: 1.2)
-
-            // Transient HUD auto-dismiss happens in the HUD service.
         } catch is CancellationError {
             AppLogger.info("transcribe_flow_cancelled session=\(sessionID)")
             audioCaptureService.discardCapture()
-            if sessionID == captureSessionID {
+            if deletePendingAudioOnCancel {
+                pendingAudioStore.delete(fileName: seedJob.pendingAudioFileName)
+            } else if var existing = job {
+                // Keep audio for a manual Retry after an interrupted retry attempt.
+                existing.status = .error
+                existing.errorMessage = Self.userFacingErrorMessage(
+                    for: .transcriptionFailed(message: "Transcription interrupted."),
+                    hasPendingAudio: true
+                )
+                existing.pendingAudioFileName = seedJob.pendingAudioFileName
+                lastJob = existing
+                _ = historyStore.upsert(job: existing, keepLast: settingsStore.settings.historyLength)
+            }
+            if !requireSessionMatch || sessionID == captureSessionID {
                 switch state {
                 case .transcribing, .postProcessing, .recording:
                     state = .idle
@@ -746,31 +914,59 @@ final class AppModel: ObservableObject {
                 }
             }
         } catch let appError as AppError {
-            guard sessionID == captureSessionID else { return }
+            if requireSessionMatch, sessionID != captureSessionID { return }
+            recordFailedJob(job ?? seedJob, error: appError, duration: seedJob.audioDuration)
             state = .error(appError)
             AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
-
-            if var existingJob = job {
-                existingJob.status = .error
-                existingJob.errorMessage = appError.userFacingMessage
-                lastJob = existingJob
-                _ = historyStore.upsert(job: existingJob, keepLast: settingsStore.settings.historyLength)
-            } else {
-                appendErrorJob(appError, duration: audioCaptureService.lastDurationSeconds)
-            }
-
             hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
             maybePromptOpenSettings(for: appError)
         } catch {
-            guard sessionID == captureSessionID else { return }
+            if requireSessionMatch, sessionID != captureSessionID { return }
             let appError = AppError.unknown(underlying: error)
+            recordFailedJob(job ?? seedJob, error: appError, duration: seedJob.audioDuration)
             state = .error(appError)
             AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
-            appendErrorJob(appError, duration: audioCaptureService.lastDurationSeconds)
             hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
         }
+    }
+
+    private func recordFailedJob(_ job: TranscriptJob?, error: AppError, duration: TimeInterval?) {
+        let hasPending: Bool
+        if let job {
+            hasPending = job.pendingAudioFileName != nil
+                && pendingAudioStore.resolve(fileName: job.pendingAudioFileName) != nil
+        } else {
+            hasPending = false
+        }
+        let message = Self.userFacingErrorMessage(for: error, hasPendingAudio: hasPending)
+
+        if var existingJob = job {
+            existingJob.status = .error
+            existingJob.errorMessage = message
+            lastJob = existingJob
+            _ = historyStore.upsert(job: existingJob, keepLast: settingsStore.settings.historyLength)
+            pruneOrphanPendingAudio()
+        } else {
+            appendErrorJob(error, duration: duration, messageOverride: message)
+        }
+    }
+
+    private static func userFacingErrorMessage(for error: AppError, hasPendingAudio: Bool) -> String {
+        let base = error.userFacingMessage
+        guard hasPendingAudio else { return base }
+        switch error {
+        case .networkFailure, .timeout, .transcriptionFailed, .emptyTranscript, .rateLimited, .unknown:
+            return base + " Retry from History."
+        default:
+            return base
+        }
+    }
+
+    private func pruneOrphanPendingAudio() {
+        let keep = Set(historyStore.jobs.compactMap(\.pendingAudioFileName))
+        pendingAudioStore.prune(keepingFileNames: keep)
     }
 
     /// Re-runs only the cleanup step for an existing history job.
@@ -1031,7 +1227,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    private func appendErrorJob(_ appError: AppError, duration: TimeInterval?) {
+    private func appendErrorJob(_ appError: AppError, duration: TimeInterval?, messageOverride: String? = nil) {
         let errorJob = TranscriptJob(
             audioDuration: duration,
             sourceLanguage: settingsStore.settings.languageMode == .fixed ? settingsStore.settings.fixedLanguage.rawValue : "auto",
@@ -1039,9 +1235,10 @@ final class AppModel: ObservableObject {
             modelUsed: settingsStore.settings.transcriptionModel,
             rawTranscript: nil,
             cleanedTranscript: nil,
-            errorMessage: appError.userFacingMessage
+            errorMessage: messageOverride ?? appError.userFacingMessage
         )
         historyStore.append(job: errorJob, keepLast: settingsStore.settings.historyLength)
+        pruneOrphanPendingAudio()
         lastJob = errorJob
     }
 }

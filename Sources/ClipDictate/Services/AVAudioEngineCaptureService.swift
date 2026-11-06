@@ -69,6 +69,13 @@ final class AVAudioEngineCaptureService: AudioCaptureService {
                 startMetering()
                 return
             } catch {
+                if DiskSpace.isOutOfSpace(error) {
+                    lastError = AppError.insufficientDiskSpace
+                    try? FileManager.default.removeItem(at: url)
+                    captureURL = nil
+                    recorder = nil
+                    break
+                }
                 lastError = error
                 try? FileManager.default.removeItem(at: url)
                 captureURL = nil
@@ -77,7 +84,10 @@ final class AVAudioEngineCaptureService: AudioCaptureService {
         }
 
         startTime = nil
-        throw lastError ?? AppError.transcriptionFailed(message: "Failed to start microphone recording.")
+        if let lastError {
+            throw DiskSpace.mapCaptureError(lastError)
+        }
+        throw AppError.transcriptionFailed(message: "Failed to start microphone recording.")
     }
 
     func stopCaptureAndGetTempFile() async throws -> URL {
@@ -231,10 +241,19 @@ final class AVAudioEngineCaptureService: AudioCaptureService {
     }
 
     private static func makeAndStartRecorder(url: URL, settings: [String: Any]) throws -> AVAudioRecorder {
-        let recorder = try AVAudioRecorder(url: url, settings: settings)
+        let recorder: AVAudioRecorder
+        do {
+            recorder = try AVAudioRecorder(url: url, settings: settings)
+        } catch {
+            throw DiskSpace.mapCaptureError(error)
+        }
         recorder.isMeteringEnabled = true
         recorder.prepareToRecord()
         guard recorder.record() else {
+            // `record()` returns false for several hardware/format failures; check disk too.
+            if DiskSpace.currentLevel() == .critical {
+                throw AppError.insufficientDiskSpace
+            }
             throw AppError.transcriptionFailed(message: "Failed to start microphone recording.")
         }
         return recorder

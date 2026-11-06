@@ -27,6 +27,9 @@ After changes under `Sources/ClipDictate/Core` or `Services`, after local instal
 | Accidental tap (&lt;250ms) | Error “Recording too short”; back to idle; hotkey works again |
 | No API key | Error before/without useful recording; settings prompt OK |
 | Offline / bad key | Specific error; no clipboard overwrite with empty |
+| Transcription network fail after a take | Error + History keeps audio; **Retry** re-uploads; Reveal in Finder works |
+| Disk almost full (&lt;200 MB) | Error “Disk almost full” — **not** Microphone access; mic never starts |
+| Low disk (&lt;1 GB) | Recording still works; HUD caption “Low disk space” |
 | Cleanup fails | Raw still copied (fallback); Retry cleanup available |
 | Retry cleanup fails | State becomes `.error` then idle — **not** stuck in Cleaning up |
 | Quit while Transcribing… | Clean exit; no orphan mic; relaunch → idle |

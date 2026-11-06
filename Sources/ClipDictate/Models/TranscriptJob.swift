@@ -25,6 +25,9 @@ struct TranscriptJob: Codable, Equatable, Identifiable {
 
     var modelUsed: String?
 
+    /// Relative file name under `PendingAudioStore` while transcription has not succeeded yet.
+    var pendingAudioFileName: String?
+
     /// Instruction the user spoke after the trigger phrase (`.triggerPhrase` mode only).
     var spokenInstruction: String?
     /// Dictated content with the trigger phrase and instruction removed.
@@ -39,7 +42,8 @@ struct TranscriptJob: Codable, Equatable, Identifiable {
         modelUsed: String?,
         rawTranscript: String?,
         cleanedTranscript: String?,
-        errorMessage: String?
+        errorMessage: String?,
+        pendingAudioFileName: String? = nil
     ) {
         self.audioDuration = audioDuration
         self.sourceLanguage = sourceLanguage
@@ -48,6 +52,14 @@ struct TranscriptJob: Codable, Equatable, Identifiable {
         self.rawTranscript = rawTranscript
         self.cleanedTranscript = cleanedTranscript
         self.errorMessage = errorMessage
+        self.pendingAudioFileName = pendingAudioFileName
+    }
+
+    /// True when this failed job still has audio that can be re-uploaded.
+    var canRetryTranscription: Bool {
+        status == .error
+            && pendingAudioFileName != nil
+            && (rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
     }
 
     var first80Chars: String {

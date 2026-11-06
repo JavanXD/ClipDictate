@@ -15,7 +15,7 @@ struct HistoryView: View {
                 }
                 Spacer(minLength: 0)
                 Button("Clear") {
-                    appModel.historyStore.clear()
+                    appModel.clearHistory()
                 }
                 .buttonStyle(.bordered)
                 .disabled(appModel.historyStore.jobs.isEmpty)
@@ -104,6 +104,10 @@ private struct HistoryRow: View {
             && job.status == .error
             && hasRaw
             && !hasCleaned
+        let canRetryTranscription = job.canRetryTranscription
+            && appModel.pendingAudioStore.resolve(fileName: job.pendingAudioFileName) != nil
+        let canRevealAudio = job.pendingAudioFileName != nil
+            && appModel.pendingAudioStore.resolve(fileName: job.pendingAudioFileName) != nil
 
         let trimmedError = (job.errorMessage ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -142,12 +146,29 @@ private struct HistoryRow: View {
                         }
                     }
 
-                    if canRetryCleanup {
+                    if canRetryTranscription {
+                        Button("Retry") {
+                            Task { await appModel.retryTranscription(for: job) }
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Re-upload this recording for transcription")
+                    } else if canRetryCleanup {
                         Button("Retry") {
                             Task { await appModel.retryCleanup(for: job) }
                         }
                         .buttonStyle(.borderless)
                         .help("Re-run cleanup for this transcript")
+                    }
+
+                    if canRevealAudio {
+                        Button {
+                            appModel.revealPendingAudio(for: job)
+                        } label: {
+                            Image(systemName: "folder")
+                                .font(.system(size: 13))
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal recording in Finder")
                     }
                 }
                 .font(.footnote)

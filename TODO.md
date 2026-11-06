@@ -11,8 +11,10 @@ Single living checklist. Order = priority.
 
 ## 1. Current / Next
 
-- **Current (0.1.11 + unreleased):** OpenAI default transcription **`gpt-transcribe`** (legacy 4o-transcribe family shut off **2027-02-26** — see [`docs/openai-model-deprecations.md`](docs/openai-model-deprecations.md); forced one-shot remap kept). Prompt-injection handling (Settings → **Spoken instructions**). Copied HUD + menu bar polish. Speech API: OpenAI default, Groq, **Cloudflare** (Worker URL + secret; Whisper + optional GLM/Llama cleanup), **Custom server**. Settings **Updates** (public GitHub Releases only — no PAT). Typical install: `~/Applications/ClipDictate.app` — version **0.1.11 (11)** matches Packaging / `origin/main` tag baseline (`v0.1.11`; HEAD is `v0.1.11-16-g…` with same Info.plist until next bump).
-- **Next:** Manual smoke of both spoken-instruction modes. Hold→clipboard on Cloudflare (personal Worker URL + secret). Optional: **reboot** after Launch at login. *(OpenAI `gpt-transcribe` migration smoke cancelled — user declined.)* Optional: Settings → Updates → Check once releases are public (quiet failure until then).
+- **Current (0.1.11 + unreleased):** OpenAI default transcription **`gpt-transcribe`** (legacy 4o-transcribe family shut off **2027-02-26** — see [`docs/openai-model-deprecations.md`](docs/openai-model-deprecations.md); forced one-shot remap kept). Prompt-injection handling (Settings → **Spoken instructions**). Copied HUD + menu bar polish. Speech API: OpenAI default, Groq, **Cloudflare** (Worker URL + secret; Whisper + optional GLM/Llama cleanup), **Custom server**. Settings **Updates** (public GitHub Releases only — no PAT). **Pending audio + Retry transcription** after network/timeout failures (History + menu bar; Reveal in Finder). **Disk-space preflight** (block &lt;200 MB; warn &lt;1 GB; out-of-space ≠ mic denied). Typical install: `~/Applications/ClipDictate.app` — version **0.1.11 (11)** matches Packaging / `origin/main` tag baseline (`v0.1.11`; HEAD is `v0.1.11-16-g…` with same Info.plist until next bump).
+- **Next:** Manual smoke: offline/network fail → Retry from History → Copied; Reveal opens pending `.m4a`. Manual smoke of both spoken-instruction modes. Hold→clipboard on Cloudflare (personal Worker URL + secret). Optional: **reboot** after Launch at login. *(OpenAI `gpt-transcribe` migration smoke cancelled — user declined.)* Optional: Settings → Updates → Check once releases are public (quiet failure until then).
+- [x] Keep failed-take audio and allow Retry transcription. *(`PendingAudioStore` + `TranscriptJob.pendingAudioFileName`; `retryTranscription`; History/menu-bar Retry + Reveal; unit tests in `AppModelWorkflowTests` / `PendingAudioStoreTests`)*
+- [x] Disk-full must not report as microphone denied. *(`AppError.insufficientDiskSpace` + `DiskSpace` preflight/warn/map; unit tests `DiskSpaceTests` / workflow preflight)*
 - [x] In-app update check from GitHub Releases (public only). *(`UpdateCheckService` unauthenticated `GET …/releases/latest`; Settings Updates card minimal; no PAT/token store; 401/403/404 → quiet one-liner; unit tests `UpdateCheckServiceTests`)*
 - [x] Robustness against OpenAI model deprecations. *(`OpenAIModelCatalog` + one-shot UserDefaults remap + live `/models` resolve + `AppError.modelUnavailable`; TTS unused — no impact; transcription defaults migrated to `gpt-transcribe`; unit tests in `OpenAIModelCatalogTests` / `OpenAIAPIErrorTests`)*
 - [x] Manual smoke: OpenAI `gpt-transcribe` hold→Copied→paste after install/migrate *(cancelled: user declined manual smoke for this migration; code + unit covered)*
@@ -29,8 +31,8 @@ Single living checklist. Order = priority.
 - [ ] Manual smoke: Settings → Cloudflare → Worker URL + secret → Check → hold→clipboard *(API path verified; in-app Check + dictate still needs you)*
 - [ ] Optional manual smoke: one self-hosted stack (e.g. Speaches or LocalAI) with Custom server — Settings → Auto off → Speech API → Check → dictation *(doc only; not verified in this session)*.
 - **Ops:** `./scripts/install-local.sh` · `./scripts/verify.sh` · `./scripts/dev-loop.sh --runtime` · `./scripts/agent-smoke.sh` · tag `v*` for DMG release
-  - Verify PASS (184 tests) *(2026-10-12, public-only Updates strip; `./scripts/dev-loop.sh --runtime` — runtime OK, status item visible)*
-  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-10-12, public-only Updates; `runtime OK — status item visible`)*
+  - Verify PASS (199 tests) *(2026-10-29, disk-space preflight; `./scripts/dev-loop.sh --runtime` — runtime OK, status item visible)*
+  - `VERIFY_RUNTIME=1` PASS via `./scripts/dev-loop.sh --runtime` *(2026-10-29, disk-space preflight; `runtime OK — status item visible`)*
   - `v0.1.11` tagged; CI/release green *(73a7b0c: Node 24–compatible GitHub Actions)*
   - Happy-path hold→clipboard confirmed by user *(manual: user confirmed working 2026-09-01)*
   - Installed `~/Applications/ClipDictate.app` (menu bar popover + Copied HUD + recording timer) via `VERIFY_RUNTIME=1` *(2026-09-01)*
@@ -82,6 +84,7 @@ Run `./scripts/agent-smoke.sh` for automated checks + this checklist.
 - [x] Missing/invalid key → clear error → idle *(unit: `testMissingAPIKeyPreflightGoesToError`, `AppErrorTests`; optional manual invalid key)*
 - [x] Cleanup on/off behaves as expected *(unit: `AppModelWorkflowTests.testCleanupDisabledSkipsCleanupAndCopiesRaw`, `testCleanupEnabledRunsCleanupAndCopiesCleanedText`; optional manual)*
 - [x] Quit mid-transcribe → relaunch idle *(unit: `testTeardownDuringTranscribingAbortsAndReturnsIdle`, `testFreshModelStartsIdle`; relaunch idle = fresh `AppModel` starts `.idle`; optional manual Quit during transcribe)*
+- [x] Transcription network fail keeps audio; Retry recovers *(unit: `testNetworkFailureKeepsPendingAudioAndRetrySucceeds`, `testDeleteHistoryJobRemovesPendingAudio`; optional manual: offline take → Retry / Reveal)*
 
 ---
 
