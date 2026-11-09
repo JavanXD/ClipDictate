@@ -10,18 +10,22 @@ alwaysApply: false
 
 - Capture sessions use a **generation/session ID**; ignore stale press/release/timeout.
 - Never leave the machine stuck in `.recording` / `.transcribing` / `.postProcessing`.
+- Transcription/cleanup runs on a **FIFO pipeline queue** (soft cap 5). A new hold is allowed whenever the mic is free (not `.recording`), including while earlier takes still process.
+- Do **not** cancel the pipeline drain when starting a new recording; only cancel on teardown / sleep.
+- Queued pipelines use `requireSessionMatch: false` so a new `captureSessionID` cannot abort older jobs.
+- Clipboard still **replaces** per finished take, in speak order. While `.recording`, update clipboard/history without Copied/Error HUD overlays (recording HUD wins).
 - `retryCleanup` AppError paths **must** set `state = .error(...)` before `scheduleResetToIdle`.
 - Cancelled `Task.sleep` must **not** run the timeout handler (`try await` + `Task.isCancelled`, not `try?` alone).
-- Teardown (Quit / sleep / terminate) calls discard capture, cancels workflow tasks, hides HUD, returns to idle.
+- Teardown (Quit / sleep / terminate) cancels the drain, clears the queue (deletes queued pending audio), discards capture, hides HUD, returns to idle.
 - Cleanup failure should **fall back to raw transcript** for clipboard when raw exists.
 - No force-unwraps on capture URLs / recorders.
 
 ## UI that depends on state
 
-- Busy phases disable Settings/History; Quit must still tear down cleanly.
+- Busy phases disable Settings/History; Quit must still tear down cleanly. `isWorkflowBusy` is true while recording **or** any pipeline job is outstanding.
 - Processing HUD must not linger after cancel/error — call `hudService.hide()` on teardown/cancel.
 - Menu bar / popover status must reflect `AppWorkflowState` only (no parallel “busy” flags).
 
 ## Before finishing a workflow change
 
-Smoke mentally (or run skill `workflow-smoke`): hold→release, release during mic prompt, Quit mid-transcribe, Retry cleanup offline.
+Smoke mentally (or run skill `workflow-smoke`): hold→release, re-hold during Transcribing, release during mic prompt, Quit mid-transcribe, Retry cleanup offline.

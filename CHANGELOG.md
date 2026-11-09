@@ -4,6 +4,7 @@ All notable changes to ClipDictate are documented here.
 
 ## [Unreleased]
 
+- **Re-record while the previous take is still processing.** After release, transcription/cleanup continue on a FIFO queue (soft cap 5) so you can hold again immediately. Each finished take still **replaces** the clipboard in speak order. While you are already recording the next take, clipboard updates stay silent so the recording HUD wins.
 - **Disk almost full no longer looks like a microphone problem.** Recording preflight blocks when free space is under 200 MB (`Disk almost full`), warns in the recording HUD under 1 GB (`Low disk space`), and maps Cocoa/POSIX out-of-space write failures to that error instead of “Microphone access required.”
 - **Failed transcriptions keep the recording.** After a network/timeout (or similar) failure, audio stays under Application Support so History and the menu-bar last-job card can **Retry** the upload or **Reveal** the file in Finder. Successful copy deletes the pending file; deleting/clearing History does too. Error text adds “Retry from History.” when audio was kept.
 - Settings **Updates** card: Check for updates via public GitHub Releases (`GET …/releases/latest` on `JavanXD/ClipDictate`), version compare, release/DMG links, and a quiet menu-bar badge when something newer is available. No GitHub token / PAT in Settings — failures stay one quiet line.

@@ -43,7 +43,6 @@ final class AppModel: ObservableObject {
     private var recordingElapsedTask: Task<Void, Never>?
     private var recordingStartedAt: Date?
     @Published private(set) var recordingElapsedSeconds: TimeInterval = 0
-    private var workflowTask: Task<Void, Never>?
     private var modelRefreshTask: Task<Void, Never>?
     private var updateCheckTask: Task<Void, Never>?
     private var modelRefreshGeneration: UInt64 = 0
@@ -54,10 +53,21 @@ final class AppModel: ObservableObject {
     /// If release arrives during start, finish that session as soon as capture is ready.
     private var pendingReleaseSessionID: UInt64?
     private let maxRecordingDurationSeconds: TimeInterval = RecordingLimits.maxDurationSeconds
+    /// Soft cap on takes waiting in / running through the FIFO pipeline.
+    private static let maxPipelineJobs = 5
+    private var pipelineQueue: [PipelineQueueItem] = []
+    private var pipelineDrainTask: Task<Void, Never>?
+    private var isProcessingPipelineHead = false
     private var cancellables: Set<AnyCancellable> = []
     private var didRegisterLifecycleObservers = false
     /// Test seam: overrides live volume free-space classification when set.
     var diskSpaceLevelOverride: DiskSpace.Level?
+
+    private struct PipelineQueueItem {
+        let audioURL: URL
+        let seedJob: TranscriptJob
+        let deletePendingAudioOnCancel: Bool
+    }
 
     enum ModelAvailabilityState: Equatable {
         case idle
@@ -72,14 +82,25 @@ final class AppModel: ObservableObject {
         case denied
     }
 
-    /// True while a hold→transcribe cycle must not be interrupted by hotkey restarts.
+    /// Queued + in-flight pipeline jobs (excludes a take that is still being recorded).
+    var pipelineJobCount: Int {
+        pipelineQueue.count + (isProcessingPipelineHead ? 1 : 0)
+    }
+
+    /// True while recording or any pipeline work is outstanding (Settings / hotkey restart).
     var isWorkflowBusy: Bool {
+        if pipelineJobCount > 0 { return true }
         switch state {
         case .recording, .transcribing, .postProcessing:
             return true
         case .idle, .copied, .error:
             return false
         }
+    }
+
+    private var isRecordingNow: Bool {
+        if case .recording = state { return true }
+        return false
     }
 
     init(
@@ -384,12 +405,8 @@ final class AppModel: ObservableObject {
 
     /// Re-uploads saved audio for a job that failed before a transcript existed.
     func retryTranscription(for job: TranscriptJob) async {
-        switch state {
-        case .idle, .copied, .error:
-            break
-        case .recording, .transcribing, .postProcessing:
-            return
-        }
+        if case .recording = state { return }
+        guard pipelineJobCount < Self.maxPipelineJobs else { return }
 
         guard job.canRetryTranscription,
               let audioURL = pendingAudioStore.resolve(fileName: job.pendingAudioFileName)
@@ -401,16 +418,18 @@ final class AppModel: ObservableObject {
         stateResetTask?.cancel()
         stateResetTask = nil
 
-        state = .transcribing
-        hudService.showProcessing("Transcribing…")
-        AppLogger.info("state=transcribing source=retry_transcription")
+        if !isRecordingNow {
+            state = .transcribing
+            hudService.showProcessing("Transcribing…")
+            AppLogger.info("state=transcribing source=retry_transcription")
+        }
 
-        // Retry is not tied to a capture session; bump so any stale press/release is ignored.
-        captureSessionID &+= 1
-        let sessionID = captureSessionID
-        await runTranscriptionPipeline(
-            sessionID: sessionID,
-            requireSessionMatch: false,
+        // Retry is not tied to a capture session; bump so any stale press/release is ignored
+        // while we are not mid-hold.
+        if !isRecordingNow {
+            captureSessionID &+= 1
+        }
+        enqueuePipelineJob(
             audioURL: audioURL,
             seedJob: job,
             deletePendingAudioOnCancel: false
@@ -435,13 +454,27 @@ final class AppModel: ObservableObject {
     }
 
     private func handlePressed() async {
-        // Allow immediate re-start after transient states like `.error` / `.copied`
-        // even while HUD is still visible.
-        switch state {
-        case .recording, .transcribing, .postProcessing:
+        // Mic is exclusive, but transcription/cleanup run on a FIFO queue — allow a new
+        // hold as soon as the previous take has been released.
+        if case .recording = state { return }
+
+        if pipelineJobCount >= Self.maxPipelineJobs {
+            let appError = AppError.pipelineQueueFull
+            // Don't interrupt an in-flight processing HUD with a sticky error state when
+            // the pipeline is already busy; flash the HUD and stay pressable once a slot frees.
+            AppLogger.error("state=error source=recording_preflight code=\(appError.code)")
+            hudService.showError(appError.hudMessage)
+            if case .idle = state {
+                state = .error(appError)
+                scheduleResetToIdle(after: 2.0)
+            } else if case .copied = state {
+                state = .error(appError)
+                scheduleResetToIdle(after: 2.0)
+            } else if case .error = state {
+                state = .error(appError)
+                scheduleResetToIdle(after: 2.0)
+            }
             return
-        case .idle, .copied, .error:
-            break
         }
 
         // Preflight: don't start mic if no API key is configured.
@@ -576,16 +609,12 @@ final class AppModel: ObservableObject {
         guard case .recording = state else { return }
 
         cancelRecordingAutoStop()
+        // Leave `.recording` immediately so the next hold can start while this take uploads.
         state = .transcribing
         AppLogger.info("state=transcribing source=\(source) session=\(sessionID)")
+        hudService.showProcessing("Transcribing…")
 
-        workflowTask?.cancel()
-        let task = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.stopCaptureAndTranscribe(sessionID: sessionID)
-        }
-        workflowTask = task
-        await task.value
+        await stopCaptureAndEnqueue(sessionID: sessionID)
     }
 
     private func scheduleRecordingAutoStop() {
@@ -692,7 +721,9 @@ final class AppModel: ObservableObject {
         recordingElapsedSeconds = 0
     }
 
-    private func stopCaptureAndTranscribe(sessionID: UInt64) async {
+    /// Stops the mic, promotes audio to pending storage, and enqueues FIFO transcription.
+    /// Does not await the pipeline — a new hold can start immediately after this returns.
+    private func stopCaptureAndEnqueue(sessionID: UInt64) async {
         do {
             try Task.checkCancellation()
             guard sessionID == captureSessionID else { return }
@@ -707,7 +738,6 @@ final class AppModel: ObservableObject {
 
             let durationString = String(format: "%.3f", audioCaptureService.lastDurationSeconds)
             AppLogger.info("audio_captured duration_s=\(durationString)")
-            hudService.showProcessing("Transcribing…")
 
             var seedJob = TranscriptJob(
                 audioDuration: audioCaptureService.lastDurationSeconds,
@@ -731,9 +761,13 @@ final class AppModel: ObservableObject {
                 throw AppError.transcriptionFailed(message: "Recording file is missing.")
             }
 
-            await runTranscriptionPipeline(
-                sessionID: sessionID,
-                requireSessionMatch: true,
+            // User may already be holding again; recording HUD wins over processing.
+            if !isRecordingNow {
+                state = .transcribing
+                hudService.showProcessing("Transcribing…")
+            }
+
+            enqueuePipelineJob(
                 audioURL: audioURL,
                 seedJob: seedJob,
                 deletePendingAudioOnCancel: true
@@ -741,9 +775,9 @@ final class AppModel: ObservableObject {
         } catch is CancellationError {
             AppLogger.info("transcribe_flow_cancelled session=\(sessionID) phase=capture")
             audioCaptureService.discardCapture()
-            if sessionID == captureSessionID {
+            if sessionID == captureSessionID, !isRecordingNow {
                 switch state {
-                case .transcribing, .postProcessing, .recording:
+                case .transcribing, .postProcessing:
                     state = .idle
                     hudService.hide()
                 default:
@@ -753,6 +787,10 @@ final class AppModel: ObservableObject {
         } catch let appError as AppError {
             guard sessionID == captureSessionID else { return }
             recordFailedJob(nil, error: appError, duration: audioCaptureService.lastDurationSeconds)
+            if isRecordingNow {
+                AppLogger.error("capture_error_while_recording code=\(appError.code)")
+                return
+            }
             state = .error(appError)
             AppLogger.error("state=error source=transcribe_flow phase=capture code=\(appError.code)")
             hudService.showError(appError.hudMessage)
@@ -762,11 +800,63 @@ final class AppModel: ObservableObject {
             guard sessionID == captureSessionID else { return }
             let appError = AppError.unknown(underlying: error)
             recordFailedJob(nil, error: appError, duration: audioCaptureService.lastDurationSeconds)
+            if isRecordingNow {
+                AppLogger.error("capture_error_while_recording code=\(appError.code)")
+                return
+            }
             state = .error(appError)
             AppLogger.error("state=error source=transcribe_flow phase=capture code=\(appError.code)")
             hudService.showError(appError.hudMessage)
             scheduleResetToIdle(after: 3.0)
         }
+    }
+
+    private func enqueuePipelineJob(
+        audioURL: URL,
+        seedJob: TranscriptJob,
+        deletePendingAudioOnCancel: Bool
+    ) {
+        pipelineQueue.append(
+            PipelineQueueItem(
+                audioURL: audioURL,
+                seedJob: seedJob,
+                deletePendingAudioOnCancel: deletePendingAudioOnCancel
+            )
+        )
+        AppLogger.info("pipeline_enqueued depth=\(pipelineJobCount)")
+        startPipelineDrainIfNeeded()
+    }
+
+    private func startPipelineDrainIfNeeded() {
+        guard pipelineDrainTask == nil else { return }
+        pipelineDrainTask = Task { @MainActor [weak self] in
+            await self?.drainPipelineQueue()
+        }
+    }
+
+    private func drainPipelineQueue() async {
+        while !Task.isCancelled {
+            guard !pipelineQueue.isEmpty else { break }
+            let item = pipelineQueue.removeFirst()
+            isProcessingPipelineHead = true
+
+            if !isRecordingNow {
+                state = .transcribing
+                hudService.showProcessing("Transcribing…")
+                AppLogger.info("state=transcribing source=pipeline_drain")
+            }
+
+            await runTranscriptionPipeline(
+                sessionID: 0,
+                requireSessionMatch: false,
+                audioURL: item.audioURL,
+                seedJob: item.seedJob,
+                deletePendingAudioOnCancel: item.deletePendingAudioOnCancel
+            )
+
+            isProcessingPipelineHead = false
+        }
+        pipelineDrainTask = nil
     }
 
     /// Shared upload → cleanup → clipboard path for a fresh capture or Retry transcription.
@@ -817,10 +907,12 @@ final class AppModel: ObservableObject {
 
             let runsSpokenInstruction = workingJob.spokenInstruction != nil
             if runsSpokenInstruction || settingsStore.settings.cleanupEnabled {
-                state = .postProcessing
-                let source = runsSpokenInstruction ? "spoken_instruction" : "cleanup_enabled"
-                AppLogger.info("state=postProcessing source=\(source)")
-                hudService.showProcessing(runsSpokenInstruction ? "Following instruction…" : "Cleaning up…")
+                if !isRecordingNow {
+                    state = .postProcessing
+                    let source = runsSpokenInstruction ? "spoken_instruction" : "cleanup_enabled"
+                    AppLogger.info("state=postProcessing source=\(source)")
+                    hudService.showProcessing(runsSpokenInstruction ? "Following instruction…" : "Cleaning up…")
+                }
                 do {
                     let cleanup = try await cleanupService.cleanup(job: workingJob, settings: settingsStore.settings)
                     workingJob = cleanup.job
@@ -849,7 +941,9 @@ final class AppModel: ObservableObject {
                 let corrected = correctionService.applyCorrections(to: input, rules: settingsStore.settings.corrections)
                 if !corrected.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty,
                    corrected != input {
-                    state = .postProcessing
+                    if !isRecordingNow {
+                        state = .postProcessing
+                    }
                     workingJob.cleanedTranscript = corrected
                     job = workingJob
                 }
@@ -873,7 +967,6 @@ final class AppModel: ObservableObject {
             }
 
             try copyToClipboard(trimmedFinalString)
-            hudService.showCopied(snippet: trimmedFinalString)
 
             let pendingName = workingJob.pendingAudioFileName
             workingJob.status = .copied
@@ -882,12 +975,21 @@ final class AppModel: ObservableObject {
             pendingAudioStore.delete(fileName: pendingName)
             _ = historyStore.upsert(job: workingJob, keepLast: settingsStore.settings.historyLength)
             pruneOrphanPendingAudio()
-            AppLogger.info("state=copied job_status=\(workingJob.status.rawValue)")
 
             lastJob = workingJob
             job = workingJob
-            state = .copied
-            scheduleResetToIdle(after: 1.2)
+
+            if isRecordingNow {
+                // Clipboard still updates in speak order; keep the recording HUD.
+                AppLogger.info("clipboard_updated_while_recording job_status=copied")
+            } else {
+                hudService.showCopied(snippet: trimmedFinalString)
+                state = .copied
+                AppLogger.info("state=copied job_status=\(workingJob.status.rawValue)")
+                if pipelineQueue.isEmpty {
+                    scheduleResetToIdle(after: 1.2)
+                }
+            }
         } catch is CancellationError {
             AppLogger.info("transcribe_flow_cancelled session=\(sessionID)")
             audioCaptureService.discardCapture()
@@ -904,9 +1006,9 @@ final class AppModel: ObservableObject {
                 lastJob = existing
                 _ = historyStore.upsert(job: existing, keepLast: settingsStore.settings.historyLength)
             }
-            if !requireSessionMatch || sessionID == captureSessionID {
+            if (!requireSessionMatch || sessionID == captureSessionID), !isRecordingNow {
                 switch state {
-                case .transcribing, .postProcessing, .recording:
+                case .transcribing, .postProcessing:
                     state = .idle
                     hudService.hide()
                 default:
@@ -916,19 +1018,31 @@ final class AppModel: ObservableObject {
         } catch let appError as AppError {
             if requireSessionMatch, sessionID != captureSessionID { return }
             recordFailedJob(job ?? seedJob, error: appError, duration: seedJob.audioDuration)
-            state = .error(appError)
-            AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
-            hudService.showError(appError.hudMessage)
-            scheduleResetToIdle(after: 3.0)
-            maybePromptOpenSettings(for: appError)
+            if isRecordingNow {
+                AppLogger.error("pipeline_error_while_recording code=\(appError.code)")
+            } else {
+                state = .error(appError)
+                AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
+                hudService.showError(appError.hudMessage)
+                if pipelineQueue.isEmpty {
+                    scheduleResetToIdle(after: 3.0)
+                }
+                maybePromptOpenSettings(for: appError)
+            }
         } catch {
             if requireSessionMatch, sessionID != captureSessionID { return }
             let appError = AppError.unknown(underlying: error)
             recordFailedJob(job ?? seedJob, error: appError, duration: seedJob.audioDuration)
-            state = .error(appError)
-            AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
-            hudService.showError(appError.hudMessage)
-            scheduleResetToIdle(after: 3.0)
+            if isRecordingNow {
+                AppLogger.error("pipeline_error_while_recording code=\(appError.code)")
+            } else {
+                state = .error(appError)
+                AppLogger.error("state=error source=transcribe_flow code=\(appError.code)")
+                hudService.showError(appError.hudMessage)
+                if pipelineQueue.isEmpty {
+                    scheduleResetToIdle(after: 3.0)
+                }
+            }
         }
     }
 
@@ -972,6 +1086,9 @@ final class AppModel: ObservableObject {
     /// Re-runs only the cleanup step for an existing history job.
     /// Used when cleanup fails after transcription succeeded.
     func retryCleanup(for job: TranscriptJob) async {
+        if case .recording = state { return }
+        // Avoid fighting the FIFO audio pipeline for HUD / clipboard ownership.
+        guard pipelineJobCount == 0 else { return }
         switch state {
         case .idle, .copied, .error:
             break
@@ -1185,8 +1302,13 @@ final class AppModel: ObservableObject {
         cancelRecordingAutoStop()
         stateResetTask?.cancel()
         stateResetTask = nil
-        workflowTask?.cancel()
-        workflowTask = nil
+        pipelineDrainTask?.cancel()
+        pipelineDrainTask = nil
+        for item in pipelineQueue {
+            pendingAudioStore.delete(fileName: item.seedJob.pendingAudioFileName)
+        }
+        pipelineQueue.removeAll()
+        isProcessingPipelineHead = false
         modelRefreshTask?.cancel()
         updateCheckTask?.cancel()
         updateCheckTask = nil

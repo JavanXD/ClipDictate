@@ -32,6 +32,8 @@ After changes under `Sources/ClipDictate/Core` or `Services`, after local instal
 | Low disk (&lt;1 GB) | Recording still works; HUD caption “Low disk space” |
 | Cleanup fails | Raw still copied (fallback); Retry cleanup available |
 | Retry cleanup fails | State becomes `.error` then idle — **not** stuck in Cleaning up |
+| Re-hold during Transcribing / Cleaning up | Second take records immediately; each finish replaces clipboard in speak order (FIFO); paste after each Copied (or after release if first finished mid-hold) |
+| Queue full (≥5 in flight) | New hold refused with “Still processing — wait”; earlier takes keep draining |
 | Quit while Transcribing… | Clean exit; no orphan mic; relaunch → idle |
 | Sleep while recording | Wake → idle; hold state not sticky; hotkey works |
 | First-run mic permission | Grant → next hold records (no orphan recorder after deny/release during prompt) |

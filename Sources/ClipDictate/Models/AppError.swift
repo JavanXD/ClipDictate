@@ -18,6 +18,8 @@ enum AppError: Error {
     case recordingTooLong
     /// Temp / Application Support volume is too full to record safely.
     case insufficientDiskSpace
+    /// Soft cap on in-flight takes (queue + active pipeline head).
+    case pipelineQueueFull
     case inputMonitoringDenied
     case hotkeySetupFailed(message: String)
     case unknown(underlying: Error)
@@ -42,6 +44,8 @@ enum AppError: Error {
             return "This recording is too long for OpenAI’s 25 MB upload limit. Try a shorter take.".loc
         case .insufficientDiskSpace:
             return "Not enough free disk space to record. Free some storage and try again.".loc
+        case .pipelineQueueFull:
+            return "Too many takes still processing. Wait for one to finish, then try again.".loc
         case .networkFailure:
             return "Network error. Check your connection and try again.".loc
         case .inputMonitoringDenied:
@@ -80,6 +84,8 @@ enum AppError: Error {
             return "Recording too long".loc
         case .insufficientDiskSpace:
             return "Disk almost full".loc
+        case .pipelineQueueFull:
+            return "Still processing — wait".loc
         case .networkFailure:
             return "Network error".loc
         case .inputMonitoringDenied:
@@ -112,6 +118,7 @@ enum AppError: Error {
         case .recordingTooShort: return "recording_too_short"
         case .recordingTooLong: return "recording_too_long"
         case .insufficientDiskSpace: return "insufficient_disk_space"
+        case .pipelineQueueFull: return "pipeline_queue_full"
         case .inputMonitoringDenied: return "input_monitoring_denied"
         case .hotkeySetupFailed: return "hotkey_setup_failed"
         case .unknown: return "unknown"
