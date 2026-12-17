@@ -11,7 +11,7 @@ permissions:
 jobs:
   auto-merge:
     if: github.event.pull_request.user.login == 'dependabot[bot]'
-    uses: JavanXD/.github/.github/workflows/dependabot-auto-merge.yml@main
+    uses: JavanXD/.github/.github/workflows/dependabot-auto-merge.yml@4b80c94a0e8467bfca7f7999945ff1b0b495eb1c # main
     permissions:
       contents: write
       pull-requests: write
