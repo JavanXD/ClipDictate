@@ -10,7 +10,7 @@
     "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "esbuild": "^0.25.0",
+    "esbuild": "^0.28.2",
     "wrangler": "^4.37.0"
   }
 }
