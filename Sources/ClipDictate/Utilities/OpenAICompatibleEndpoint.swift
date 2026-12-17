@@ -22,7 +22,7 @@ enum OpenAICompatibleEndpoint {
         if trimmed.isEmpty {
             if providerID == .cloudflare {
                 return Evaluation(
-                    errorMessage: "Add your Worker address, for example https://clipdictate-speech.your-subdomain.workers.dev"
+                    errorMessage: "Add your Worker URL, for example https://speech.example.com"
                 )
             }
             return Evaluation(url: provider.defaultBaseURL)

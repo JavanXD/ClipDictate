@@ -1,74 +1,77 @@
 # Security hardening inventory (ClipDictate)
 
-Infrastructure and runtime settings defined in this repository. Status: **applied** = in tree/CI; **proposed** = needs deployer decision; **n/a** = not used by this project.
+Status: **applied** | **applied (opt-in)** | **proposed** | **n/a**. **Tests** name CI guards that fail if the control is weakened.
 
 ## macOS menu bar app (Swift / SwiftPM)
 
-| Setting | Status | Notes |
-|--------|--------|-------|
-| `LSUIElement` (no Dock icon) | applied | `Packaging/Info.plist` |
-| `NSMicrophoneUsageDescription` | applied | `Packaging/Info.plist` |
-| ATS `NSAllowsLocalNetworking` (no global arbitrary HTTP) | applied | `Packaging/Info.plist`; verify in `scripts/verify.sh` |
-| Entitlements: audio-input + network.client only | applied | `Packaging/ClipDictate-local.entitlements` |
-| No App Sandbox (hotkey reliability) | applied | Documented tradeoff in `hardening/macos/README.md` |
-| Hardened Runtime on Release DMG | applied | `CLIPDICTATE_HARDENED_RUNTIME=1` in `.github/workflows/release.yml` |
-| Hardened Runtime on local ad-hoc install | proposed | Enable via env when using Developer ID locally |
-| Keychain for API keys (ad-hoc) | n/a | `SecureSecretStore` (AES-GCM, 0600 files) by design |
-| Swift dependency surface | applied | `Package.swift` — no external packages |
+| Setting | Status | Tests | Notes |
+|--------|--------|-------|-------|
+| `LSUIElement` | applied | `verify.sh` packaging | `Packaging/Info.plist` |
+| `NSMicrophoneUsageDescription` | applied | `verify.sh` packaging | `Packaging/Info.plist` |
+| ATS `NSAllowsLocalNetworking` | applied | `verify.sh` packaging, `security-posture.sh` | No global arbitrary HTTP |
+| Entitlements: audio-input + network.client | applied | manual review | `Packaging/ClipDictate-local.entitlements` |
+| No App Sandbox | applied | n/a | Hotkey reliability (`hardening/macos/README.md`) |
+| Hardened Runtime on Release DMG | applied | `security-posture.sh` | `CLIPDICTATE_HARDENED_RUNTIME=1` in `release.yml` |
+| Hardened Runtime on local install | applied (opt-in) | `security-posture.sh`, `package-app.sh` | `CLIPDICTATE_HARDENED_RUNTIME=1` + non-ad-hoc identity via `install-local.sh` → `package-app.sh` |
+| Cloudflare UI copy (no `workers.dev` in app) | applied | `SecurityPostureTests` | Placeholder `https://speech.example.com` |
+| Keychain for API keys (ad-hoc) | n/a | n/a | `SecureSecretStore` by design |
+| Swift dependency surface | applied | `Package.swift` | No external packages |
 
-## Cloudflare Workers (example: `examples/cloudflare-speech-worker`)
+## Cloudflare Workers (`examples/cloudflare-speech-worker`)
 
-| Setting | Status | Notes |
-|--------|--------|-------|
-| Secret via `wrangler secret put` | applied | Documented; not `vars` |
-| Binding least privilege (AI only) | applied | `wrangler.jsonc` |
-| `compatibility_date` pinned | applied | `wrangler.jsonc` |
-| `preview_urls: false` | applied | `wrangler.jsonc` |
-| `observability.enabled` | applied | `wrangler.jsonc` |
-| `workers_dev: false` | proposed | `*.workers.dev` referenced in docs/UI; disable after custom domain |
-| `limits.cpu_ms` | n/a | Not set (Free plan rejects upload — error 100328) |
-| Bearer auth constant-time compare | applied | `src/index.ts` |
-| Health `GET /` without auth | applied | Intentional; no sensitive data |
-| Deploy from repo CI | n/a | **Manual:** `./deploy.sh` on maintainer account |
+| Setting | Status | Tests | Notes |
+|--------|--------|-------|-------|
+| Secret via `wrangler secret put` | applied | `security-posture.sh`, `wrangler-posture.test.mjs` | Not `vars` |
+| AI binding only | applied | `wrangler deploy --dry-run` (CI) | `wrangler.jsonc` |
+| `compatibility_date` pinned | applied | `wrangler-posture.test.mjs` | |
+| `preview_urls: false` | applied | `wrangler-posture.test.mjs`, `security-posture.sh` | |
+| `observability.enabled` | applied | `wrangler-posture.test.mjs`, `security-posture.sh` | |
+| `workers_dev: false` | proposed | `security-posture.sh` (if set: no `workers.dev` in `Sources/`) | Disables default `*.workers.dev` URL on first deploy without custom route |
+| `limits.cpu_ms` | n/a | `wrangler-posture.test.mjs` | Free plan upload error 100328 |
+| Bearer auth (constant-time) | applied | `worker-behavior.test.mjs`, `security-posture.sh` | `src/index.ts` |
+| Health `GET /` without auth | applied | `worker-behavior.test.mjs` | No sensitive payload |
+| Deploy from repo CI | n/a | n/a | Manual `./deploy.sh` on maintainer account |
 
 ## GitHub Actions
 
-| Setting | Status | Notes |
-|--------|--------|-------|
-| Default `permissions: contents: read` | applied | `ci.yml`, `release.yml` |
-| Release job `contents: write` only | applied | `release.yml` |
-| Actions pinned to SHA | applied | checkout, cache, setup-node |
-| `persist-credentials: false` | applied | checkout steps |
-| Worker `wrangler deploy --dry-run` job | applied | `ci.yml` `speech-worker` |
-| `pull_request_target` | n/a | Not used |
+| Setting | Status | Tests | Notes |
+|--------|--------|-------|-------|
+| Default `permissions: contents: read` | applied | `security-posture.sh` | `ci.yml`, `release.yml` |
+| Release job `contents: write` only | applied | `security-posture.sh` | `release.yml` |
+| Actions pinned to SHA | applied | `security-posture.sh` | checkout, cache, setup-node |
+| `persist-credentials: false` | applied | `security-posture.sh` | checkout steps |
+| Worker dry-run + npm tests + posture | applied | `ci.yml` `speech-worker` | |
+| `pull_request_target` | n/a | `security-posture.sh` | Not used |
 
 ## Dependabot
 
-| Setting | Status | Notes |
-|--------|--------|-------|
-| `github-actions` | applied | `.github/dependabot.yml` |
-| `npm` (speech worker) | applied | `.github/dependabot.yml` |
-| `swift` | applied | `.github/dependabot.yml` |
+| Setting | Status | Tests | Notes |
+|--------|--------|-------|-------|
+| `github-actions` | applied | `security-posture.sh` | `.github/dependabot.yml` |
+| `npm` (speech worker) | applied | `security-posture.sh` | |
+| `swift` | applied | `security-posture.sh` | |
 
 ## Secrets / gitignore
 
-| Setting | Status | Notes |
-|--------|--------|-------|
-| API keys, `.env`, certs gitignored | applied | `.gitignore` |
-| Example templates only in git | applied | `Secrets/*.example`, `.dev.vars.example` |
+| Setting | Status | Tests | Notes |
+|--------|--------|-------|-------|
+| API keys, `.env`, certs gitignored | applied | `security-posture.sh` | `.gitignore` |
+| Example templates only in git | applied | manual | `Secrets/*.example` |
 
 ## Not in this repo
 
 | Component | Status |
 |-----------|--------|
-| Docker / compose images | n/a (docs only in `docs/self-hosted-speech.md`) |
-| nginx / Apache / PHP | n/a |
-| systemd (Raspberry Pi) | n/a |
+| Docker / compose (runtime) | n/a — docs only |
+| nginx / PHP / systemd | n/a |
 | Electron / mobile | n/a |
+| robots.txt / public site | n/a — no web front-end in repo |
 | Managed production Worker URL | n/a — per-user deploy |
 
-## Deploy & verification (this change)
+## Verification
 
-- **Push to `main`:** runs macOS `verify` + Ubuntu `speech-worker` dry-run.
-- **Release Worker:** manual `cd examples/cloudflare-speech-worker && ./deploy.sh` after `wrangler secret put`.
-- **Live smoke:** no fixed production URL in repo; CI badge / workflow success is the automated check.
+| Check | Where |
+|-------|--------|
+| macOS build + unit tests + posture | `verify` job on push (`./scripts/verify.sh`) |
+| Worker behavior + wrangler posture | `speech-worker` job (`npm test`, dry-run, `security-posture.sh`) |
+| Live Worker deploy smoke | manual after `./deploy.sh` (no CI secret / fixed prod URL) |

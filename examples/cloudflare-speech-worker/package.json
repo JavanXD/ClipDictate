@@ -6,9 +6,11 @@
   },
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "./deploy.sh"
+    "deploy": "./deploy.sh",
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
+    "esbuild": "^0.25.0",
     "wrangler": "^4.37.0"
   }
 }

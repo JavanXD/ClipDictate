@@ -30,11 +30,11 @@ final class SpeechProviderTests: XCTestCase {
         XCTAssertFalse(settings.customEndpointEvaluation.isUsable)
         XCTAssertNotNil(settings.customEndpointEvaluation.errorMessage)
 
-        settings.apiBaseURL = "https://clipdictate-speech.example.workers.dev"
+        settings.apiBaseURL = "https://speech.example.com"
         XCTAssertTrue(settings.customEndpointEvaluation.isUsable)
         XCTAssertEqual(
             settings.customEndpointEvaluation.url?.absoluteString,
-            "https://clipdictate-speech.example.workers.dev/v1"
+            "https://speech.example.com/v1"
         )
         XCTAssertEqual(SpeechProvider.cloudflare.defaultTranscriptionModel, "whisper-1")
         XCTAssertEqual(
@@ -126,7 +126,7 @@ final class SpeechProviderTests: XCTestCase {
         XCTAssertEqual(
             OpenAICompatibleEndpoint.resolveBaseURL(
                 providerID: .groq,
-                customURL: "https://clipdictate-speech.example.workers.dev"
+                customURL: "https://speech.example.com"
             ),
             SpeechProvider.groq.defaultBaseURL
         )

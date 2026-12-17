@@ -178,6 +178,8 @@ echo "root: $ROOT"
 set +e
 run_check "packaging invariants" phase_packaging
 packaging_rc=$?
+run_check "security posture (config)" "$ROOT/scripts/security-posture.sh"
+posture_rc=$?
 run_check "swift build (debug)" phase_build
 build_rc=$?
 if [[ $build_rc -eq 0 ]]; then
@@ -214,7 +216,7 @@ echo "--------------------------------"
 echo "  passed=$PASS  failed=$FAIL  skipped=$SKIP"
 echo "================================"
 
-if [[ $FAIL -gt 0 ]]; then
+if [[ $FAIL -gt 0 ]] || [[ "${posture_rc:-0}" -ne 0 ]]; then
   exit 1
 fi
 exit 0

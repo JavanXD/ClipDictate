@@ -789,7 +789,7 @@ struct SettingsView: View {
             SettingsFormRow("Server") {
                 TextField(
                     currentProvider.id == .cloudflare
-                        ? "https://clipdictate-speech.your-subdomain.workers.dev"
+                        ? "https://speech.example.com"
                         : "127.0.0.1:8000",
                     text: customAPIBaseURLBinding
                 )
