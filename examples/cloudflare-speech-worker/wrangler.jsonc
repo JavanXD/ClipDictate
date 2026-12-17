@@ -10,7 +10,6 @@
   },
   // API auth secret: `wrangler secret put CLIPDICTATE_API_KEY` — never `vars` or committed files.
   // Clip-first-deploy docs use *.workers.dev — do not set workers_dev:false here without a custom domain.
-  // After attaching a production hostname, set workers_dev:false in your account (see SECURITY-HARDENING.md).
   // Preview URLs are unused by ClipDictate; disabling reduces extra public endpoints per deployment.
   "preview_urls": false,
   // Aggregated logs/metrics in the dashboard (no transcript content in Worker code).

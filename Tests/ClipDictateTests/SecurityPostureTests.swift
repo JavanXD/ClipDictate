@@ -1,7 +1,7 @@
 import XCTest
 @testable import ClipDictate
 
-/// Guards security-hardening UX copy (Phase 2: decouple app UI from workers.dev hostname examples).
+/// Guards the Cloudflare endpoint placeholder copy.
 final class SecurityPostureTests: XCTestCase {
     func testCloudflarePlaceholderDoesNotMentionWorkersDev() {
         let evaluation = OpenAICompatibleEndpoint.evaluate(providerID: .cloudflare, customURL: "")

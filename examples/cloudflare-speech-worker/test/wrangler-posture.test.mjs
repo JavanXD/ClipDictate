@@ -1,5 +1,5 @@
 /**
- * Config posture: wrangler.jsonc must keep hardened fields.
+ * Config posture checks for wrangler.jsonc.
  */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

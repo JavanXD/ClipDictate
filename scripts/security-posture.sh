@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fail if security-hardening settings in-repo are weakened. Runs on Linux/macOS (no Swift).
+# Repository posture checks (CI).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
