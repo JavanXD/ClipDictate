@@ -147,6 +147,16 @@ jobs:
           echo "name=$(basename "$DMG")" >> "$GITHUB_OUTPUT"
           ls -lh "$DMG"
 
+      - name: SHA256 checksum
+        id: checksum
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          DMG="${{ steps.dmg.outputs.path }}"
+          SHA_FILE="dist/ClipDictate-${VERSION}.dmg.sha256"
+          shasum -a 256 "$DMG" | tee "$SHA_FILE"
+          echo "path=$SHA_FILE" >> "$GITHUB_OUTPUT"
+          cat "$SHA_FILE"
+
       - name: Extract release notes
         id: notes
         run: |
@@ -187,4 +197,5 @@ jobs:
             --title "ClipDictate $TAG" \
             --notes-file /tmp/release_notes.md \
             $PRERELEASE_FLAG \
-            "$DMG"
+            "$DMG" \
+            "${{ steps.checksum.outputs.path }}"

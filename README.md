@@ -77,7 +77,7 @@ The interface is English. Partial German, French, and Spanish translations exist
 
 ### Download (easiest)
 
-Download the latest `ClipDictate-x.x.x.dmg` from the [Releases](../../releases) page, open it, and drag **ClipDictate** to Applications.
+Download the latest `ClipDictate-x.x.x.dmg` from **[GitHub Releases](https://github.com/JavanXD/ClipDictate/releases/latest)** (requires a **public** repository — while the repo is private, use **Build from source** below). Verify the download with the matching `ClipDictate-x.x.x.dmg.sha256` file when provided. Open the DMG and drag **ClipDictate** to Applications.
 
 > **First launch warning:** if macOS shows _"ClipDictate can't be opened because it is from an unidentified developer"_, right-click the app icon and choose **Open**. You only need to do this once. Notarized builds (Developer ID secrets configured in CI) skip this prompt.
 

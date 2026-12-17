@@ -18,6 +18,7 @@ on:
       - 'SECURITY-HARDENING.md'
       - '.github/workflows/**'
       - '.github/dependabot.yml'
+      - '.gitleaks.toml'
   pull_request:
     paths:
       - 'Package.swift'
@@ -31,6 +32,7 @@ on:
       - 'SECURITY-HARDENING.md'
       - '.github/workflows/**'
       - '.github/dependabot.yml'
+      - '.gitleaks.toml'
   workflow_dispatch:
 
 concurrency:
@@ -38,6 +40,24 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Gitleaks (full history)
+        env:
+          GITLEAKS_VERSION: "8.21.2"
+        run: |
+          curl -sSfL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" | tar -xz
+          ./gitleaks detect --source . --config .gitleaks.toml --redact --verbose
+
   verify:
     runs-on: macos-latest
     timeout-minutes: 20
