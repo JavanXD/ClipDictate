@@ -1,33 +1,60 @@
-# Dependabot: keep GitHub Actions, the example Worker (npm), and SwiftPM metadata current.
-# https://docs.github.com/en/code-security/dependabot
 version: 2
 updates:
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 10
-    groups:
-      github-actions:
-        patterns:
-          - "*"
-
-  - package-ecosystem: "npm"
-    directory: "/examples/cloudflare-speech-worker"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 5
-    groups:
-      wrangler:
-        patterns:
-          - "wrangler"
-          - "@cloudflare/*"
-
-  - package-ecosystem: "swift"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-    open-pull-requests-limit: 5
+- package-ecosystem: github-actions
+  directory: /
+  schedule:
+    interval: weekly
+    day: monday
+  open-pull-requests-limit: 10
+  groups:
+    github-actions:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+  cooldown:
+    default-days: 3
+- package-ecosystem: npm
+  directory: /examples/cloudflare-speech-worker
+  schedule:
+    interval: weekly
+    day: monday
+  open-pull-requests-limit: 5
+  groups:
+    wrangler:
+      patterns:
+      - wrangler
+      - '@cloudflare/*'
+      update-types:
+      - minor
+      - patch
+    minor-and-patch:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
+  cooldown:
+    default-days: 3
+    semver-major-days: 7
+    semver-minor-days: 3
+    semver-patch-days: 3
+- package-ecosystem: swift
+  directory: /
+  schedule:
+    interval: weekly
+    day: monday
+  open-pull-requests-limit: 5
+  cooldown:
+    default-days: 3
+    semver-major-days: 7
+    semver-minor-days: 3
+    semver-patch-days: 3
+  groups:
+    minor-and-patch:
+      patterns:
+      - '*'
+      update-types:
+      - minor
+      - patch
