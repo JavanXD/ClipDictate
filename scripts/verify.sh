@@ -62,13 +62,16 @@ phase_packaging() {
   lsui="$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")"
   bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
   mic="$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$plist" 2>/dev/null || true)"
+  local ats_local
+  ats_local="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsLocalNetworking' "$plist" 2>/dev/null || true)"
 
   [[ "$icon" == "AppIcon" ]] || { echo "CFBundleIconFile must be AppIcon (got: $icon)"; return 1; }
   [[ "$lsui" == "true" ]] || { echo "LSUIElement must be true (got: $lsui)"; return 1; }
   [[ "$bundle" == "de.javan.ClipDictate" ]] || { echo "unexpected bundle id: $bundle"; return 1; }
   [[ -n "$mic" ]] || { echo "NSMicrophoneUsageDescription missing"; return 1; }
+  [[ "$ats_local" == "true" ]] || { echo "NSAppTransportSecurity:NSAllowsLocalNetworking must be true for self-hosted HTTP"; return 1; }
 
-  echo "packaging OK (bundle=$bundle icon=$icon LSUIElement=$lsui)"
+  echo "packaging OK (bundle=$bundle icon=$icon LSUIElement=$lsui ATS-local=$ats_local)"
 }
 
 phase_build() {

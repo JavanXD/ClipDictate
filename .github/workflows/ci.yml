@@ -1,5 +1,9 @@
 name: CI
 
+# Default read-only token; jobs that need more declare it at job scope.
+permissions:
+  contents: read
+
 on:
   push:
     paths:
@@ -9,7 +13,11 @@ on:
       - 'Resources/**'
       - 'Packaging/**'
       - 'scripts/**'
+      - 'examples/cloudflare-speech-worker/**'
+      - 'hardening/**'
+      - 'SECURITY-HARDENING.md'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
   pull_request:
     paths:
       - 'Package.swift'
@@ -18,7 +26,11 @@ on:
       - 'Resources/**'
       - 'Packaging/**'
       - 'scripts/**'
+      - 'examples/cloudflare-speech-worker/**'
+      - 'hardening/**'
+      - 'SECURITY-HARDENING.md'
       - '.github/workflows/**'
+      - '.github/dependabot.yml'
   workflow_dispatch:
 
 concurrency:
@@ -32,10 +44,12 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Cache SwiftPM build
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .build
           key: ${{ runner.os }}-swiftpm-${{ hashFiles('Package.swift', 'Sources/**/*.swift', 'Tests/**/*.swift', 'Resources/**') }}
@@ -44,3 +58,30 @@ jobs:
 
       - name: Verify (packaging + build + unit tests)
         run: ./scripts/verify.sh
+
+  # Validate example Worker bundle/config without uploading or needing account secrets.
+  speech-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: examples/cloudflare-speech-worker
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: examples/cloudflare-speech-worker/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Wrangler deploy dry-run
+        run: npx wrangler deploy --dry-run

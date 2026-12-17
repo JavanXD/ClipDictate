@@ -1,6 +1,9 @@
 {
   "name": "clipdictate-speech-worker",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "./deploy.sh"
