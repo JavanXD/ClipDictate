@@ -2,6 +2,7 @@ import Foundation
 
 enum AppError: Error {
     case microphoneDenied(underlying: Error?)
+    case microphoneNoInput
     case networkFailure(underlying: Error?)
     case invalidAPIKey
     /// True rate limit (RPM/TPM). Carries OpenAI detail for History.
@@ -28,6 +29,8 @@ enum AppError: Error {
         switch self {
         case .microphoneDenied:
             return "Microphone access is required. Open ClipDictate Settings and enable Microphone permission.".loc
+        case .microphoneNoInput:
+            return "No audio input was detected. ClipDictate selected the built-in microphone when available; please try again.".loc
         case .invalidAPIKey:
             return "This API key was rejected. Paste a valid key in Settings.".loc
         case .rateLimited(let detail):
@@ -68,6 +71,8 @@ enum AppError: Error {
         switch self {
         case .microphoneDenied:
             return "Microphone access required".loc
+        case .microphoneNoInput:
+            return "No microphone input".loc
         case .invalidAPIKey:
             return "API key not accepted".loc
         case .rateLimited:
@@ -106,6 +111,7 @@ enum AppError: Error {
     var code: String {
         switch self {
         case .microphoneDenied: return "microphone_denied"
+        case .microphoneNoInput: return "microphone_no_input"
         case .networkFailure: return "network_failure"
         case .invalidAPIKey: return "invalid_api_key"
         case .rateLimited: return "rate_limited"

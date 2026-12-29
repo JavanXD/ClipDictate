@@ -43,17 +43,36 @@ if [[ -n "$BUILD_BIN" && -f "$INST_BIN" ]]; then
   if [[ "$INST_SHA" == "$BUILD_SHA" ]]; then
     ok "Installed binary matches .build/release"
   else
-    warn "Installed binary differs from .build/release — rerun ./scripts/dev-loop.sh"
+    # Packaging re-signs the executable; compare linker UUIDs rather than signatures.
+    if INST_UUIDS="$(xcrun dwarfdump --uuid "$INST_BIN" 2>/dev/null)" \
+      && BUILD_UUIDS="$(xcrun dwarfdump --uuid "$BUILD_BIN" 2>/dev/null)"; then
+      INST_UUIDS="$(printf '%s\n' "$INST_UUIDS" | awk '/^UUID:/ {print $2, $3}' | sort)"
+      BUILD_UUIDS="$(printf '%s\n' "$BUILD_UUIDS" | awk '/^UUID:/ {print $2, $3}' | sort)"
+      if [[ -n "$INST_UUIDS" && "$INST_UUIDS" == "$BUILD_UUIDS" ]]; then
+        ok "Installed binary matches .build/release build IDs (code signatures differ)"
+      else
+        warn "Installed binary differs from .build/release — rerun ./scripts/dev-loop.sh"
+      fi
+    else
+      warn "Could not compare installed and release build IDs"
+    fi
   fi
 else
   warn "No .build/release binary to compare — build with ./scripts/install-local.sh release first"
+fi
+
+if codesign --verify --strict "$APP" 2>/dev/null; then
+  ok "Installed app code signature and bundled resources verified"
+else
+  echo "FAIL: Installed app signature or bundled resources are invalid — reinstall ClipDictate" >&2
+  exit 1
 fi
 
 if [[ -f "$DIAG" ]]; then
   echo "---- menubar diagnostic (tail) ----"
   tail -n 10 "$DIAG"
   if grep -q 'visible=true' "$DIAG"; then
-    ok "Status item reported visible=true"
+    ok "Last menu-bar diagnostic reported visible=true (historical, not a live probe)"
   else
     warn "No visible=true in menubar diagnostic — menu bar item may be hidden or not started"
   fi
@@ -61,7 +80,29 @@ else
   warn "No menubar diagnostic log — launch installed app and wait a few seconds"
 fi
 
-if sfltool dumpbtm 2>/dev/null | grep -q 'de.javan.ClipDictate'; then
+LOGIN_ITEMS_OUTPUT="$(mktemp -t clipdictate-login-items)"
+trap 'rm -f "$LOGIN_ITEMS_OUTPUT"' EXIT
+sfltool dumpbtm >"$LOGIN_ITEMS_OUTPUT" 2>/dev/null &
+LOGIN_ITEMS_PID=$!
+for _ in 1 2 3 4 5; do
+  if ! kill -0 "$LOGIN_ITEMS_PID" 2>/dev/null; then
+    break
+  fi
+  sleep 1
+done
+LOGIN_ITEMS_TIMED_OUT=0
+if kill -0 "$LOGIN_ITEMS_PID" 2>/dev/null; then
+  LOGIN_ITEMS_TIMED_OUT=1
+  kill -KILL "$LOGIN_ITEMS_PID" 2>/dev/null || true
+fi
+LOGIN_ITEMS_RC=0
+wait "$LOGIN_ITEMS_PID" 2>/dev/null || LOGIN_ITEMS_RC=$?
+
+if [[ "$LOGIN_ITEMS_TIMED_OUT" == 1 ]]; then
+  warn "Launch at login query timed out after 5 seconds — registration could not be checked"
+elif [[ "$LOGIN_ITEMS_RC" != 0 ]]; then
+  warn "Launch at login query failed (exit $LOGIN_ITEMS_RC) — registration could not be checked"
+elif grep -q 'de.javan.ClipDictate' "$LOGIN_ITEMS_OUTPUT"; then
   ok "Launch at login registered (login items list)"
 else
   warn "Launch at login not registered — enable Settings → Startup, or ignore if not wanted"

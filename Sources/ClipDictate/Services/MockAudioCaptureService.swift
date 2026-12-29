@@ -5,10 +5,14 @@ import Foundation
 final class MockAudioCaptureService: AudioCaptureService {
     private var startTime: Date?
     private(set) var lastDurationSeconds: TimeInterval = 0
+    private(set) var currentInputLevel: Float = 0
     var onInputLevel: ((Float) -> Void)?
+    var onMicrophoneFallback: ((MicrophoneInputDevice) -> Void)?
+    var onCaptureError: ((AppError) -> Void)?
 
     func startCapture() async throws {
         startTime = Date()
+        currentInputLevel = 0
         onInputLevel?(0)
     }
 
@@ -20,6 +24,7 @@ final class MockAudioCaptureService: AudioCaptureService {
         let duration = Date().timeIntervalSince(startTime)
         lastDurationSeconds = duration
         onInputLevel?(0)
+        currentInputLevel = 0
 
         // Reject accidental taps.
         guard duration >= 0.25 else {
@@ -38,6 +43,7 @@ final class MockAudioCaptureService: AudioCaptureService {
     func discardCapture() {
         startTime = nil
         lastDurationSeconds = 0
+        currentInputLevel = 0
         onInputLevel?(0)
     }
 }

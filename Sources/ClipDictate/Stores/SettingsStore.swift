@@ -9,6 +9,7 @@ final class SettingsStore: ObservableObject {
     private let speechProviderIDKey = "speechProviderID"
     private let apiBaseURLKey = "apiBaseURL"
     private let pushToTalkShortcutKey = "pushToTalkShortcut"
+    private let microphoneDeviceUIDKey = "microphoneDeviceUID"
     private let transcriptionModelKey = "transcriptionModel"
     private let cleanupEnabledKey = "cleanupEnabled"
     private let cleanupModelKey = "cleanupModel"
@@ -73,6 +74,7 @@ final class SettingsStore: ObservableObject {
         defaults.set(settings.speechProviderID.rawValue, forKey: speechProviderIDKey)
         defaults.set(settings.apiBaseURL, forKey: apiBaseURLKey)
         defaults.set(settings.pushToTalkShortcut, forKey: pushToTalkShortcutKey)
+        defaults.set(settings.microphoneDeviceUID, forKey: microphoneDeviceUIDKey)
         defaults.set(settings.transcriptionModel, forKey: transcriptionModelKey)
         defaults.set(settings.cleanupEnabled, forKey: cleanupEnabledKey)
         defaults.set(settings.cleanupModel, forKey: cleanupModelKey)
@@ -108,6 +110,7 @@ final class SettingsStore: ObservableObject {
         let speechProviderID = SpeechProviderID(rawValue: speechProviderRaw) ?? d.speechProviderID
         let apiBaseURL = defaults.string(forKey: "apiBaseURL") ?? d.apiBaseURL
         let pushToTalkShortcut = defaults.string(forKey: "pushToTalkShortcut") ?? d.pushToTalkShortcut
+        let microphoneDeviceUID = defaults.string(forKey: "microphoneDeviceUID") ?? d.microphoneDeviceUID
         let transcriptionModel = defaults.string(forKey: "transcriptionModel") ?? d.transcriptionModel
         let cleanupEnabled = defaults.object(forKey: "cleanupEnabled") as? Bool ?? d.cleanupEnabled
         let cleanupModel = defaults.string(forKey: "cleanupModel") ?? d.cleanupModel
@@ -152,6 +155,7 @@ final class SettingsStore: ObservableObject {
             speechProviderID: speechProviderID,
             apiBaseURL: apiBaseURL,
             pushToTalkShortcut: pushToTalkShortcut,
+            microphoneDeviceUID: microphoneDeviceUID,
             transcriptionModel: transcriptionModel,
             cleanupEnabled: cleanupEnabled,
             cleanupModel: cleanupModel,

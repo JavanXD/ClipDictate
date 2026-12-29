@@ -58,7 +58,7 @@ No focus stealing. No surprise insertion. Works in any app that accepts paste.
 - **Self-hosted / free** — run LocalAI, Speaches, whisper.cpp, or LiteLLM on your Mac or LAN; or deploy the [Cloudflare Worker example](examples/cloudflare-speech-worker) for Workers AI Whisper + cleanup. See [`docs/self-hosted-speech.md`](docs/self-hosted-speech.md). Groq’s free cloud tier is also available as a preset when you prefer not to host.  
 - **Spoken instructions stay text** — say “write an email about the delay” and you get those words, not a generated email. Chat-style transcription models otherwise answer audio that sounds like a request, even with cleanup off. Opt in via Settings → **Spoken instructions** → trigger-phrase mode when you *do* want a spoken instruction carried out. Details: [`docs/prompt-injection.md`](docs/prompt-injection.md)
 - **Auto mode** — sensible defaults; turn off only when you want to tune models, language, or shortcuts  
-- **Local history** of recent jobs (copy / delete)  
+- **Local history** of recent jobs (copy / delete). Click the copy icon for the result; right-click it to copy the original when the edited text differs.
 - **Usage estimates** — local OpenAI spend in Settings (this month / all-time), plus a savings comparison vs a typical dictation subscription (~$15/mo); reset clears local estimates only  
 - **API key** stored encrypted in Application Support (no Keychain prompts on Development / ad-hoc builds)  
 - **Launch at login** via `SMAppService` (packaged `.app` only — not `swift run`)
@@ -87,6 +87,8 @@ Then:
 2. Grant **Microphone** and **Input Monitoring** for the installed app
 3. Open Settings and paste an OpenAI API key with billing credit (or pick Groq / **Cloudflare** / **Custom server**)
 4. Optional: enable **Launch at login** under Settings → Startup (packaged app only)
+
+In Settings → **Microphone**, choose an input or keep **System default**, then use **Test microphone** and speak when prompted. If the selected device cannot start, delivers no frames, or remains silent at the beginning of a take, ClipDictate tries the built-in microphone. The fallback is shown in the HUD/Settings and saved as the new input; Bluetooth playback stays connected. Recordings use mono 24 kHz PCM WAV (up to about 5.8 MB for two minutes).
 
 **Globe / Fn default:** if hold does nothing, set System Settings → Keyboard → “Press Globe key to” → **Do Nothing**, and disable the system Dictation shortcut on the Globe key.
 
@@ -117,7 +119,7 @@ Grant **Microphone** and **Input Monitoring** once for `~/Applications/ClipDicta
 |--------|---------|
 | `./scripts/dev-loop.sh [--runtime]` | verify → install release `.app` → launch (optional menu-bar probe) |
 | `./scripts/open-local.sh` | open installed app (`--args --show-settings` for Settings) |
-| `./scripts/check-local.sh` | non-destructive install health (version, binary match, login item) |
+| `./scripts/check-local.sh` | non-destructive install health (version, build IDs, signature/resources, login item; login query times out after 5 seconds with a warning) |
 | `./scripts/agent-smoke.sh` | verify + check-local + manual smoke checklist for releases |
 
 ### Make a release DMG locally

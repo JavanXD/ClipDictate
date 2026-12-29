@@ -62,6 +62,12 @@ struct TranscriptJob: Codable, Equatable, Identifiable {
             && (rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "").isEmpty
     }
 
+    var hasDistinctRawTranscript: Bool {
+        let raw = rawTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleaned = cleanedTranscript?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return !raw.isEmpty && !cleaned.isEmpty && raw != cleaned
+    }
+
     var first80Chars: String {
         let text = cleanedTranscript ?? rawTranscript ?? ""
         if text.count <= 80 { return text }

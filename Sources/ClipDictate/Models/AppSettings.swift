@@ -53,6 +53,8 @@ struct AppSettings: Codable, Equatable {
     // Shortcut is stored as a human-readable string.
     // Example: "globe+fn (hold)"
     var pushToTalkShortcut: String
+    /// Core Audio device UID; empty uses the current macOS default input.
+    var microphoneDeviceUID: String
 
     // OpenAI transcription model selection.
     var transcriptionModel: String
@@ -110,6 +112,7 @@ extension AppSettings {
             speechProviderID: .openai,
             apiBaseURL: "",
             pushToTalkShortcut: HotkeyShortcut.Preset.globeFnHold.rawValue,
+            microphoneDeviceUID: "",
             transcriptionModel: OpenAIModelCatalog.recommendedFileTranscriptionModel,
             cleanupEnabled: false,
             cleanupModel: "gpt-4o-mini",

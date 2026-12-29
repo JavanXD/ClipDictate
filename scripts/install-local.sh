@@ -132,7 +132,7 @@ fi
 # Sign innermost binary then the bundle. Avoid --deep surprises; keep TeamID stable.
 codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" --timestamp=none "$APP/Contents/MacOS/ClipDictate"
 codesign --force --sign "$IDENTITY" --entitlements "$ENTITLEMENTS" --timestamp=none "$APP"
-codesign --verify --verbose=2 "$APP" 2>&1 | sed 's/^/    /' || true
+codesign --verify --strict --verbose=2 "$APP" 2>&1 | sed 's/^/    /'
 if [[ "$IDENTITY" != "-" ]]; then
   TEAM="$(codesign -dv --verbose=2 "$APP" 2>&1 | sed -n 's/^TeamIdentifier=\(.*\)$/\1/p' | head -n 1 || true)"
   echo "    team: ${TEAM:-unknown}"
@@ -145,9 +145,22 @@ fi
 echo "==> Installing to $DEST..."
 mkdir -p "$INSTALL_DIR"
 
-pkill -x ClipDictate 2>/dev/null || true
-osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-sleep 0.5
+while IFS= read -r pid; do
+  if kill -0 "$pid" 2>/dev/null; then
+    kill "$pid"
+  fi
+done < <(pgrep -x ClipDictate || true)
+
+for _ in {1..50}; do
+  if ! pgrep -x ClipDictate >/dev/null; then
+    break
+  fi
+  sleep 0.1
+done
+if pgrep -x ClipDictate >/dev/null; then
+  echo "error: ClipDictate is still running; installation stopped before replacing the app." >&2
+  exit 1
+fi
 
 rm -rf "$DEST"
 ditto "$APP" "$DEST"

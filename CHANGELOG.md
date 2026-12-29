@@ -4,6 +4,17 @@ All notable changes to ClipDictate are documented here.
 
 ## [Unreleased]
 
+- Local health checks stop a stalled macOS login-item query after five seconds and distinguish query failures from an unregistered login item.
+
+## [0.1.12] — 2026-11-11
+
+- Retry is now an icon (`arrow.clockwise`) in History and the menu-bar card. While a retry runs it shows a spinner and is disabled (no double retries); busy or missing-audio cases show a HUD message instead of doing nothing, and a failed retry keeps the recording and error on the row.
+- History and the menu-bar last-job card now show one copy icon per entry. Right-click it to copy the original when it differs from the edited result; the tooltip explains this option. Blank edited results correctly fall back to the original text when copying.
+- **Bluetooth recording crash fix.** Replaced the engine tap that kept a stale 16 kHz format when switching to the 48 kHz MacBook input with device-specific `AVCaptureSession` audio. Capture output converts to mono 24 kHz PCM WAV (about 5.8 MB for the two-minute maximum). No system-wide input change.
+- A microphone that delivers no frames falls back during startup. Silent input is monitored while holding; a built-in fallback is announced in the HUD/Settings and remembered for subsequent takes. If no input works, recording stops with a specific error instead of waiting until release.
+- Local install checks compare linker build IDs when packaging changes the executable's signature, avoiding false "different build" warnings. Invalid bundle signatures now fail installation and health checks.
+- **Microphone input controls.** Settings now lists available inputs, lets you test the selected mic, and saves the choice. If that device cannot start, recording automatically falls back to the built-in mic (without changing macOS’s system-wide input).
+- Recording refuses to upload a silent take. Short silent taps still report “Recording too short,” not a broken microphone.
 - **Re-record while the previous take is still processing.** After release, transcription/cleanup continue on a FIFO queue (soft cap 5) so you can hold again immediately. Each finished take still **replaces** the clipboard in speak order. While you are already recording the next take, clipboard updates stay silent so the recording HUD wins.
 - **Disk almost full no longer looks like a microphone problem.** Recording preflight blocks when free space is under 200 MB (`Disk almost full`), warns in the recording HUD under 1 GB (`Low disk space`), and maps Cocoa/POSIX out-of-space write failures to that error instead of “Microphone access required.”
 - **Failed transcriptions keep the recording.** After a network/timeout (or similar) failure, audio stays under Application Support so History and the menu-bar last-job card can **Retry** the upload or **Reveal** the file in Finder. Successful copy deletes the pending file; deleting/clearing History does too. Error text adds “Retry from History.” when audio was kept.

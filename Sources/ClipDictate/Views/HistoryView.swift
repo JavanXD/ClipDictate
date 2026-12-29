@@ -134,30 +134,23 @@ private struct HistoryRow: View {
                         .buttonStyle(.borderless)
                         .help(copyHelpText(hasRaw: hasRaw, hasCleaned: hasCleaned))
 
-                        if hasRaw && hasCleaned {
-                            Button {
-                                appModel.copyJob(job, preferCleaned: false)
-                            } label: {
-                                Image(systemName: "doc.on.doc")
-                                    .font(.system(size: 13))
+                        .contextMenu {
+                            if job.hasDistinctRawTranscript {
+                                Button("Copy raw transcript") {
+                                    appModel.copyJob(job, preferCleaned: false)
+                                }
                             }
-                            .buttonStyle(.borderless)
-                            .help("Copy raw transcript")
                         }
                     }
 
                     if canRetryTranscription {
-                        Button("Retry") {
+                        RetryIconButton(isRetrying: appModel.retryingJobIDs.contains(job.id), help: "Re-upload this recording for transcription") {
                             Task { await appModel.retryTranscription(for: job) }
                         }
-                        .buttonStyle(.borderless)
-                        .help("Re-upload this recording for transcription")
                     } else if canRetryCleanup {
-                        Button("Retry") {
+                        RetryIconButton(isRetrying: appModel.retryingJobIDs.contains(job.id), help: "Re-run cleanup for this transcript") {
                             Task { await appModel.retryCleanup(for: job) }
                         }
-                        .buttonStyle(.borderless)
-                        .help("Re-run cleanup for this transcript")
                     }
 
                     if canRevealAudio {
@@ -223,8 +216,32 @@ private struct HistoryRow: View {
     }
 
     private func copyHelpText(hasRaw: Bool, hasCleaned: Bool) -> String {
+        if job.hasDistinctRawTranscript { return "Copy cleaned transcript (right-click to copy original)" }
         if hasCleaned { return "Copy cleaned transcript" }
         if hasRaw { return "Copy transcript" }
         return "Copy error message"
+    }
+}
+
+/// Icon-only Retry that swaps to a spinner and disables itself while the retry runs.
+struct RetryIconButton: View {
+    let isRetrying: Bool
+    let help: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            if isRetrying {
+                ProgressView()
+                    .controlSize(.small)
+                    .frame(width: 13, height: 13)
+            } else {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13))
+            }
+        }
+        .buttonStyle(.borderless)
+        .disabled(isRetrying)
+        .help(isRetrying ? "Retrying…" : help)
     }
 }

@@ -193,7 +193,6 @@ struct MenuBarRootView: View {
         let trimmedCleaned = (job.cleanedTranscript ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let fullTranscript = trimmedCleaned.isEmpty ? trimmedRaw : trimmedCleaned
-        let hasDistinctCleaned = !trimmedCleaned.isEmpty && trimmedCleaned != trimmedRaw
 
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
@@ -225,17 +224,15 @@ struct MenuBarRootView: View {
                             .font(.system(size: 13))
                     }
                     .buttonStyle(.borderless)
-                    .help(hasDistinctCleaned ? "Copy cleaned transcript" : "Copy transcript")
-
-                    if hasDistinctCleaned {
-                        Button {
-                            appModel.copyJob(job, preferCleaned: false)
-                        } label: {
-                            Image(systemName: "doc.on.doc")
-                                .font(.system(size: 13))
+                    .help(job.hasDistinctRawTranscript
+                          ? "Copy cleaned transcript (right-click to copy original)"
+                          : "Copy transcript")
+                    .contextMenu {
+                        if job.hasDistinctRawTranscript {
+                            Button("Copy raw transcript") {
+                                appModel.copyJob(job, preferCleaned: false)
+                            }
                         }
-                        .buttonStyle(.borderless)
-                        .help("Copy raw transcript")
                     }
                 } else if let errorText = job.errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines),
                           !errorText.isEmpty {
@@ -250,11 +247,9 @@ struct MenuBarRootView: View {
 
                     if job.canRetryTranscription,
                        appModel.pendingAudioStore.resolve(fileName: job.pendingAudioFileName) != nil {
-                        Button("Retry") {
+                        RetryIconButton(isRetrying: appModel.retryingJobIDs.contains(job.id), help: "Re-upload this recording for transcription") {
                             Task { await appModel.retryTranscription(for: job) }
                         }
-                        .buttonStyle(.borderless)
-                        .help("Re-upload this recording for transcription")
 
                         Button {
                             appModel.revealPendingAudio(for: job)

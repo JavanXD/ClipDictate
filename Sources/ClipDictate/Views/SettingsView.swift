@@ -10,6 +10,9 @@ struct SettingsView: View {
     @State private var hasStoredAPIKey: Bool = false
     @State private var apiKeyStatus: String?
     @State private var micPermission = AVAudioApplication.shared.recordPermission
+    @State private var microphoneInputDevices: [MicrophoneInputDevice] = []
+    @State private var microphoneTestMessage: String?
+    @State private var microphoneTestSucceeded: Bool?
 
     @State private var autoModeDraft: Bool = true
 
@@ -168,6 +171,80 @@ struct SettingsView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
+                        }
+                    }
+                }
+
+                SettingsCard(
+                    systemImage: "waveform.badge.mic",
+                    title: "Microphone",
+                    description: "Choose an input and test that it captures your voice."
+                ) {
+                    VStack(alignment: .leading, spacing: SettingsLayout.contentSpacing) {
+                        SettingsFormRow("Input") {
+                            Picker("", selection: microphoneDeviceBinding) {
+                                Text("System default").tag("")
+                                if !appModel.settingsStore.settings.microphoneDeviceUID.isEmpty,
+                                   !microphoneInputDevices.contains(where: {
+                                       $0.uid == appModel.settingsStore.settings.microphoneDeviceUID
+                                   }) {
+                                    Text("Unavailable microphone")
+                                        .tag(appModel.settingsStore.settings.microphoneDeviceUID)
+                                }
+                                ForEach(microphoneInputDevices) { device in
+                                    Text(device.name).tag(device.uid)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .disabled(appModel.isWorkflowBusy)
+                        }
+
+                        HStack(spacing: 10) {
+                            Button((appModel.isTestingMicrophone ? "Speak now…" : "Test microphone").loc) {
+                                microphoneTestMessage = nil
+                                microphoneTestSucceeded = nil
+                                let previouslySelectedUID = appModel.settingsStore.settings.microphoneDeviceUID
+                                Task { @MainActor in
+                                    do {
+                                        let detected = try await appModel.testMicrophone()
+                                        microphoneTestSucceeded = detected
+                                        if detected {
+                                            microphoneTestMessage = "Microphone is capturing audio."
+                                        } else if appModel.settingsStore.settings.microphoneDeviceUID != previouslySelectedUID {
+                                            microphoneTestMessage = "No audio detected. Switched to the built-in microphone; test again."
+                                        } else {
+                                            microphoneTestMessage = "No audio detected. Speak during the test or choose another input."
+                                        }
+                                    } catch {
+                                        microphoneTestSucceeded = false
+                                        microphoneTestMessage = (error as? AppError)?.userFacingMessage ?? error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(appModel.isWorkflowBusy)
+
+                            Button("Refresh") {
+                                refreshMicrophoneInputDevices()
+                            }
+                            .buttonStyle(.borderless)
+                            .disabled(appModel.isWorkflowBusy)
+                        }
+
+                        if let fallback = appModel.microphoneFallbackName {
+                            Text("Microphone fallback: ".loc + fallback)
+                                .font(.footnote)
+                                .foregroundStyle(.orange)
+                        }
+
+                        if let microphoneTestMessage {
+                            Text(microphoneTestMessage.loc)
+                                .font(.footnote)
+                                .foregroundStyle(microphoneTestSucceeded == true ? .green : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            SettingsFootnote("If an input is unavailable or initially silent, ClipDictate tries the built-in microphone during recording.")
                         }
                     }
                 }
@@ -719,6 +796,7 @@ struct SettingsView: View {
         .onAppear {
             refreshStoredAPIKeyState()
             refreshMicPermission()
+            refreshMicrophoneInputDevices()
             autoModeDraft = appModel.settingsStore.settings.autoMode
             historyLengthDraft = Double(appModel.settingsStore.settings.historyLength)
             if hasAPIKey {
@@ -748,6 +826,7 @@ struct SettingsView: View {
                         .font(.subheadline)
                     SettingsFootnote("Copied to the clipboard — paste with ⌘V")
                 }
+
                 Spacer(minLength: 0)
             }
 
@@ -778,6 +857,21 @@ struct SettingsView: View {
                 Spacer(minLength: 0)
             }
         }
+    }
+
+    private var microphoneDeviceBinding: Binding<String> {
+        Binding(
+            get: { appModel.settingsStore.settings.microphoneDeviceUID },
+            set: { uid in
+                appModel.settingsStore.update { $0.microphoneDeviceUID = uid }
+                microphoneTestMessage = nil
+                microphoneTestSucceeded = nil
+            }
+        )
+    }
+
+    private func refreshMicrophoneInputDevices() {
+        microphoneInputDevices = MicrophoneInputDeviceCatalog.availableDevices()
     }
 
     @ViewBuilder

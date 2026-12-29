@@ -4,6 +4,7 @@ import XCTest
 final class AppErrorTests: XCTestCase {
     func testCodesAreStable() {
         XCTAssertEqual(AppError.recordingTooShort.code, "recording_too_short")
+        XCTAssertEqual(AppError.microphoneNoInput.code, "microphone_no_input")
         XCTAssertEqual(AppError.recordingTooLong.code, "recording_too_long")
         XCTAssertEqual(AppError.invalidAPIKey.code, "invalid_api_key")
         XCTAssertEqual(AppError.insufficientQuota(detail: nil).code, "insufficient_quota")
@@ -21,6 +22,7 @@ final class AppErrorTests: XCTestCase {
             .insufficientDiskSpace,
             .invalidAPIKey,
             .microphoneDenied(underlying: nil),
+            .microphoneNoInput,
             .networkFailure(underlying: nil),
             .inputMonitoringDenied,
             .rateLimited(detail: String(repeating: "x", count: 200)),

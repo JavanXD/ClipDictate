@@ -34,6 +34,48 @@ final class AppModelWorkflowTests: XCTestCase {
         XCTAssertEqual(harness.capture.startCount, 0)
     }
 
+    func testHistoryCopyKeepsDistinctOriginalAndEditedTextAvailable() {
+        let harness = makeHarness()
+        let job = TranscriptJob(
+            audioDuration: nil, sourceLanguage: nil, status: .copied, modelUsed: nil,
+            rawTranscript: " Original text \n", cleanedTranscript: " Edited text \n", errorMessage: nil
+        )
+
+        harness.model.copyJob(job, preferCleaned: true)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Edited text")
+        harness.model.copyJob(job, preferCleaned: false)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Original text")
+    }
+
+    func testHistoryCopyOfIdenticalVariantsStillCopiesTheText() {
+        let harness = makeHarness()
+        let job = TranscriptJob(
+            audioDuration: nil, sourceLanguage: nil, status: .copied, modelUsed: nil,
+            rawTranscript: " Same text\n", cleanedTranscript: "Same text ", errorMessage: nil
+        )
+
+        XCTAssertFalse(job.hasDistinctRawTranscript)
+        harness.model.copyJob(job, preferCleaned: true)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Same text")
+    }
+
+    func testHistoryCopySkipsBlankVariantsAndCanStillCopyErrors() {
+        let harness = makeHarness()
+        var job = TranscriptJob(
+            audioDuration: nil, sourceLanguage: nil, status: .error, modelUsed: nil,
+            rawTranscript: " Original text\n", cleanedTranscript: " \n", errorMessage: "Capture failed"
+        )
+
+        harness.model.copyJob(job, preferCleaned: true)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Original text")
+
+        job.rawTranscript = "\t"
+        harness.model.copyJob(job, preferCleaned: true)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Capture failed")
+        harness.model.copyJob(job, preferCleaned: false)
+        XCTAssertEqual(harness.clipboard.lastCopied, "Capture failed")
+    }
+
     func testShortTapRecordingTooShortGoesToError() async {
         let harness = makeHarness()
         harness.capture.minimumDurationSeconds = 0.25
@@ -50,6 +92,82 @@ final class AppModelWorkflowTests: XCTestCase {
         }
         XCTAssertEqual(error.code, AppError.recordingTooShort.code)
         XCTAssertEqual(harness.transcription.transcribeCount, 0)
+    }
+
+    func testMissingMicrophoneInputDoesNotStartTranscription() async {
+        let harness = makeHarness()
+        harness.capture.stopError = AppError.microphoneNoInput
+
+        await harness.model.handleManualPressed()
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        await harness.model.handleManualReleased()
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected microphone input error, got \(String(describing: harness.model.state))")
+        }
+        XCTAssertEqual(error.code, AppError.microphoneNoInput.code)
+        XCTAssertEqual(harness.transcription.transcribeCount, 0)
+    }
+
+    func testMicrophoneTestBlocksDictationAndDetectsInput() async throws {
+        let harness = makeHarness()
+        harness.capture.minimumDurationSeconds = 0.25
+
+        let test = Task { try await harness.model.testMicrophone() }
+        await waitUntil(timeout: 1.0) { harness.model.isTestingMicrophone }
+        await harness.model.handleManualPressed()
+
+        XCTAssertEqual(harness.capture.startCount, 1)
+        XCTAssertTrue(harness.model.isWorkflowBusy)
+        let detectedInput = try await test.value
+        XCTAssertTrue(detectedInput)
+        XCTAssertFalse(harness.model.isTestingMicrophone)
+        XCTAssertEqual(harness.transcription.transcribeCount, 0)
+    }
+
+    func testMicrophoneMonitorFailureExitsRecordingBeforeRelease() async {
+        let harness = makeHarness()
+        await harness.model.handleManualPressed()
+
+        harness.capture.onCaptureError?(AppError.microphoneNoInput)
+
+        guard case .error(let error) = harness.model.state else {
+            return XCTFail("expected early microphone error")
+        }
+        XCTAssertEqual(error.code, AppError.microphoneNoInput.code)
+        XCTAssertGreaterThan(harness.capture.discardCount, 0)
+        await harness.model.handleManualReleased()
+        XCTAssertEqual(harness.transcription.transcribeCount, 0)
+    }
+
+    func testMicrophoneTestAllowsAFullSamplingWindowAfterFallback() async throws {
+        let harness = makeHarness()
+        harness.capture.minimumDurationSeconds = 4
+        let test = Task { try await harness.model.testMicrophone() }
+        await waitUntil(timeout: 1) { harness.model.isTestingMicrophone }
+        try await Task.sleep(nanoseconds: 2_000_000_000)
+
+        let builtIn = MicrophoneInputDevice(uid: "built-in", name: "MacBook Microphone", isBuiltIn: true)
+        harness.capture.onMicrophoneFallback?(builtIn)
+
+        let detectedInput = try await test.value
+        XCTAssertTrue(detectedInput)
+        XCTAssertFalse(harness.model.isTestingMicrophone)
+    }
+
+    func testMicrophoneFallbackUpdatesSelectionWithoutEndingTheHold() async {
+        let harness = makeHarness()
+        await harness.model.handleManualPressed()
+        let builtIn = MicrophoneInputDevice(uid: "built-in", name: "MacBook Microphone", isBuiltIn: true)
+
+        harness.capture.onMicrophoneFallback?(builtIn)
+
+        guard case .recording = harness.model.state else {
+            return XCTFail("fallback must keep the current hold recording")
+        }
+        XCTAssertEqual(harness.model.settingsStore.settings.microphoneDeviceUID, builtIn.uid)
+        XCTAssertEqual(harness.model.microphoneFallbackName, builtIn.name)
+        harness.model.prepareForTeardown(hideHUD: true)
     }
 
     func testDeferredReleaseWhileStartingStillTranscribes() async {
@@ -187,12 +305,15 @@ final class AppModelWorkflowTests: XCTestCase {
 
         harness.transcription.mode = .text("recovered after retry")
         await harness.model.retryTranscription(for: failedJob)
+        XCTAssertTrue(harness.model.retryingJobIDs.contains(failedJob.id))
 
         await waitUntil(timeout: 2.0) {
             if case .copied = harness.model.state { return true }
             if case .error = harness.model.state { return true }
             return false
         }
+        await waitUntil(timeout: 2.0) { harness.model.retryingJobIDs.isEmpty }
+        XCTAssertTrue(harness.model.retryingJobIDs.isEmpty)
 
         guard case .copied = harness.model.state else {
             return XCTFail("expected copied after retry, got \(String(describing: harness.model.state))")
@@ -736,12 +857,16 @@ final class AppModelWorkflowTests: XCTestCase {
 @MainActor
 private final class ControllableAudioCaptureService: AudioCaptureService {
     var lastDurationSeconds: TimeInterval = 0
+    private(set) var currentInputLevel: Float = 0
     var onInputLevel: ((Float) -> Void)?
+    var onMicrophoneFallback: ((MicrophoneInputDevice) -> Void)?
+    var onCaptureError: ((AppError) -> Void)?
 
     var startDelayNanoseconds: UInt64 = 0
     var minimumDurationSeconds: TimeInterval = 0
     /// When set, `startCapture` throws this error (after incrementing startCount).
     var startError: Error?
+    var stopError: Error?
     private(set) var startCount = 0
     private(set) var discardCount = 0
     private var startTime: Date?
@@ -755,6 +880,7 @@ private final class ControllableAudioCaptureService: AudioCaptureService {
         if let startError {
             throw startError
         }
+        currentInputLevel = 0.5
         onInputLevel?(0.5)
     }
 
@@ -764,6 +890,7 @@ private final class ControllableAudioCaptureService: AudioCaptureService {
         }
         let duration = Date().timeIntervalSince(startTime)
         lastDurationSeconds = duration
+        if let stopError { throw stopError }
         if duration < minimumDurationSeconds {
             throw AppError.recordingTooShort
         }
@@ -778,6 +905,7 @@ private final class ControllableAudioCaptureService: AudioCaptureService {
         discardCount += 1
         startTime = nil
         lastDurationSeconds = 0
+        currentInputLevel = 0
         onInputLevel?(0)
     }
 }

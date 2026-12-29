@@ -95,6 +95,25 @@ final class HistoryStoreTests: XCTestCase {
         XCTAssertTrue(store.jobs.isEmpty)
     }
 
+    func testOriginalCopyOptionRequiresDifferentNonemptyCopyResults() {
+        let cases: [(raw: String?, cleaned: String?, expected: Bool)] = [
+            ("Same text", "Same text", false),
+            (" \nSame text\t", "Same text\n", false),
+            ("Original text", "Edited text", true),
+            ("Text", nil, false),
+            (nil, "Text", false),
+            ("Text", " \n", false),
+            (" \n", "Text", false),
+            (nil, nil, false)
+        ]
+        for (index, testCase) in cases.enumerated() {
+            var job = makeJob(label: "")
+            job.rawTranscript = testCase.raw
+            job.cleanedTranscript = testCase.cleaned
+            XCTAssertEqual(job.hasDistinctRawTranscript, testCase.expected, "case \(index)")
+        }
+    }
+
     private func makeJob(label: String) -> TranscriptJob {
         TranscriptJob(
             audioDuration: 1.0,

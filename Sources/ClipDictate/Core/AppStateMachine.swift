@@ -22,6 +22,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var modelAvailabilityState: ModelAvailabilityState = .idle
     @Published private(set) var apiKeyHealth: APIKeyHealth = .idle
     @Published private(set) var inputMonitoringState: InputMonitoringState = .unknown
+    @Published private(set) var isTestingMicrophone = false
+    /// Jobs with a Retry (transcription or cleanup) queued or running; drives row spinners.
+    @Published private(set) var retryingJobIDs: Set<UUID> = []
+    @Published private(set) var microphoneFallbackName: String?
 
     let settingsStore: SettingsStore
     let historyStore: HistoryStore
@@ -89,6 +93,7 @@ final class AppModel: ObservableObject {
 
     /// True while recording or any pipeline work is outstanding (Settings / hotkey restart).
     var isWorkflowBusy: Bool {
+        if isTestingMicrophone { return true }
         if pipelineJobCount > 0 { return true }
         switch state {
         case .recording, .transcribing, .postProcessing:
@@ -129,7 +134,9 @@ final class AppModel: ObservableObject {
         self.updateCheckStore = resolvedUpdateCheckStore
         self.pendingAudioStore = resolvedPendingAudioStore
         self.hotkeyService = hotkeyService ?? PressHoldGlobalHotkeyService()
-        self.audioCaptureService = audioCaptureService ?? AVAudioEngineCaptureService()
+        self.audioCaptureService = audioCaptureService ?? AVAudioEngineCaptureService(
+            inputDeviceUID: { resolvedSettingsStore.settings.microphoneDeviceUID }
+        )
         self.transcriptionClient = transcriptionClient
         self.cleanupService = cleanupService
         self.correctionService = correctionService
@@ -142,6 +149,27 @@ final class AppModel: ObservableObject {
 
         self.audioCaptureService.onInputLevel = { [weak self] level in
             self?.hudService.updateRecordingLevel(level)
+        }
+        self.audioCaptureService.onMicrophoneFallback = { [weak self] device in
+            guard let self else { return }
+            self.settingsStore.update { $0.microphoneDeviceUID = device.uid }
+            self.microphoneFallbackName = device.name
+            if self.isRecordingNow {
+                self.hudService.updateRecordingCaption("Microphone fallback: ".loc + device.name)
+            }
+        }
+        self.audioCaptureService.onCaptureError = { [weak self] error in
+            guard let self, self.isRecordingNow, !self.isStartingCapture else { return }
+            let duration = self.audioCaptureService.lastDurationSeconds
+            self.captureSessionID &+= 1
+            self.pendingReleaseSessionID = nil
+            self.cancelRecordingAutoStop()
+            self.audioCaptureService.discardCapture()
+            self.state = .error(error)
+            self.appendErrorJob(error, duration: duration)
+            self.hudService.showError(error.hudMessage)
+            self.scheduleResetToIdle(after: 3.0)
+            AppLogger.error("state=error source=microphone_monitor code=\(error.code)")
         }
 
         // Forward nested store updates so views bound to AppModel refresh immediately.
@@ -204,6 +232,54 @@ final class AppModel: ObservableObject {
     @MainActor
     func dismissUpdateHint() {
         updateCheckStore.dismissBadge()
+    }
+
+    func testMicrophone() async throws -> Bool {
+        guard !isWorkflowBusy else {
+            throw AppError.transcriptionFailed(message: "Microphone testing is unavailable while dictation is in progress.")
+        }
+
+        let sessionID = captureSessionID
+        isTestingMicrophone = true
+        microphoneFallbackName = nil
+        defer {
+            audioCaptureService.discardCapture()
+            isTestingMicrophone = false
+        }
+
+        try await audioCaptureService.startCapture()
+        var peakLevel: Float = 0
+        var remainingChecks = 25
+        var fallbackName = microphoneFallbackName
+        while remainingChecks > 0 {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            guard sessionID == captureSessionID else { throw CancellationError() }
+            if fallbackName != microphoneFallbackName {
+                fallbackName = microphoneFallbackName
+                remainingChecks = 25
+                peakLevel = 0
+            }
+            peakLevel = max(peakLevel, audioCaptureService.currentInputLevel)
+            remainingChecks -= 1
+        }
+
+        do {
+            let url = try await audioCaptureService.stopCaptureAndGetTempFile()
+            try? FileManager.default.removeItem(at: url)
+        } catch let error as AppError {
+            guard case .microphoneNoInput = error else { throw error }
+            selectBuiltInMicrophoneFallback()
+            return false
+        }
+
+        let detectedInput = peakLevel > 0
+        if !detectedInput { selectBuiltInMicrophoneFallback() }
+        return detectedInput
+    }
+
+    private func selectBuiltInMicrophoneFallback() {
+        guard let builtInUID = MicrophoneInputDeviceCatalog.builtInDeviceUID() else { return }
+        settingsStore.update { $0.microphoneDeviceUID = builtInUID }
     }
 
     private func refreshModelAvailabilityIfPossibleAsync() async {
@@ -366,16 +442,11 @@ final class AppModel: ObservableObject {
     }
 
     func copyJob(_ job: TranscriptJob, preferCleaned: Bool) {
-        let candidate: String?
-        if preferCleaned {
-            candidate = job.cleanedTranscript ?? job.rawTranscript ?? job.errorMessage
-        } else {
-            candidate = job.rawTranscript ?? job.errorMessage
-        }
-
-        guard let text = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !text.isEmpty
-        else { return }
+        let candidates = preferCleaned
+            ? [job.cleanedTranscript, job.rawTranscript, job.errorMessage]
+            : [job.rawTranscript, job.errorMessage]
+        guard let text = candidates.compactMap({ $0?.trimmingCharacters(in: .whitespacesAndNewlines) })
+            .first(where: { !$0.isEmpty }) else { return }
 
         do {
             try copyToClipboard(text)
@@ -406,12 +477,17 @@ final class AppModel: ObservableObject {
     /// Re-uploads saved audio for a job that failed before a transcript existed.
     func retryTranscription(for job: TranscriptJob) async {
         if case .recording = state { return }
-        guard pipelineJobCount < Self.maxPipelineJobs else { return }
+        guard !retryingJobIDs.contains(job.id) else { return }
+        guard pipelineJobCount < Self.maxPipelineJobs else {
+            hudService.showError("Busy — try Retry again in a moment".loc)
+            return
+        }
 
         guard job.canRetryTranscription,
               let audioURL = pendingAudioStore.resolve(fileName: job.pendingAudioFileName)
         else {
             AppLogger.error("retry_transcription_missing_audio")
+            hudService.showError("Recording no longer available".loc)
             return
         }
 
@@ -429,6 +505,7 @@ final class AppModel: ObservableObject {
         if !isRecordingNow {
             captureSessionID &+= 1
         }
+        retryingJobIDs.insert(job.id)
         enqueuePipelineJob(
             audioURL: audioURL,
             seedJob: job,
@@ -454,6 +531,7 @@ final class AppModel: ObservableObject {
     }
 
     private func handlePressed() async {
+        guard !isTestingMicrophone else { return }
         // Mic is exclusive, but transcription/cleanup run on a FIFO queue — allow a new
         // hold as soon as the previous take has been released.
         if case .recording = state { return }
@@ -520,6 +598,7 @@ final class AppModel: ObservableObject {
         let sessionID = captureSessionID
         pendingReleaseSessionID = nil
         isStartingCapture = true
+        microphoneFallbackName = nil
         state = .recording
         AppLogger.info("state=recording session=\(sessionID)")
         hudService.showRecording()
@@ -786,6 +865,9 @@ final class AppModel: ObservableObject {
             }
         } catch let appError as AppError {
             guard sessionID == captureSessionID else { return }
+            if case .microphoneNoInput = appError {
+                selectBuiltInMicrophoneFallback()
+            }
             recordFailedJob(nil, error: appError, duration: audioCaptureService.lastDurationSeconds)
             if isRecordingNow {
                 AppLogger.error("capture_error_while_recording code=\(appError.code)")
@@ -855,6 +937,7 @@ final class AppModel: ObservableObject {
             )
 
             isProcessingPipelineHead = false
+            retryingJobIDs.remove(item.seedJob.id)
         }
         pipelineDrainTask = nil
     }
@@ -1087,12 +1170,17 @@ final class AppModel: ObservableObject {
     /// Used when cleanup fails after transcription succeeded.
     func retryCleanup(for job: TranscriptJob) async {
         if case .recording = state { return }
+        guard !retryingJobIDs.contains(job.id) else { return }
         // Avoid fighting the FIFO audio pipeline for HUD / clipboard ownership.
-        guard pipelineJobCount == 0 else { return }
+        guard pipelineJobCount == 0 else {
+            hudService.showError("Busy — try Retry again in a moment".loc)
+            return
+        }
         switch state {
         case .idle, .copied, .error:
             break
         case .recording, .transcribing, .postProcessing:
+            hudService.showError("Busy — try Retry again in a moment".loc)
             return
         }
         let retriesSpokenInstruction = job.spokenInstruction != nil
@@ -1105,6 +1193,8 @@ final class AppModel: ObservableObject {
         stateResetTask?.cancel()
         stateResetTask = nil
 
+        retryingJobIDs.insert(job.id)
+        defer { retryingJobIDs.remove(job.id) }
         state = .postProcessing
         hudService.showProcessing(retriesSpokenInstruction ? "Following instruction…" : "Cleaning up…")
 
@@ -1308,6 +1398,7 @@ final class AppModel: ObservableObject {
             pendingAudioStore.delete(fileName: item.seedJob.pendingAudioFileName)
         }
         pipelineQueue.removeAll()
+        retryingJobIDs.removeAll()
         isProcessingPipelineHead = false
         modelRefreshTask?.cancel()
         updateCheckTask?.cancel()
