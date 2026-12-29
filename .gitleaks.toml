@@ -1,0 +1,17 @@
+# Gitleaks config for ClipDictate (CI + local: gitleaks detect --config .gitleaks.toml)
+title = "ClipDictate"
+
+[allowlist]
+description = "Documented placeholders and unit-test fixtures — not real credentials"
+paths = [
+  '''(?i)Secrets/openai_api_key\.txt\.example$''',
+  '''(?i)Tests/ClipDictateTests/LocalDevAPIKeySourceTests\.swift$''',
+  '''(?i)README\.md$''',
+  '''(?i)CONTRIBUTING\.md$''',
+  '''(?i)Secrets/README\.md$''',
+  '''(?i)scripts/seed-local-api-key\.sh$''',
+]
+regexes = [
+  '''(?i)^sk-replace-me$''',
+  '''sk-proj-ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_extra''',
+]

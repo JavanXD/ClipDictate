@@ -1,11 +1,16 @@
 {
   "name": "clipdictate-speech-worker",
   "private": true,
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "./deploy.sh"
+    "deploy": "./deploy.sh",
+    "test": "node --test test/*.test.mjs"
   },
   "devDependencies": {
-    "wrangler": "^4.37.0"
+    "esbuild": "^0.28.2",
+    "wrangler": "^4.177.0"
   }
 }

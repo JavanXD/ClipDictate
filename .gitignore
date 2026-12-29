@@ -16,6 +16,7 @@ dist/
 examples/**/node_modules/
 examples/**/.wrangler/
 examples/**/.dev.vars
+examples/**/npm-debug.log*
 
 # Misc
 .DS_Store

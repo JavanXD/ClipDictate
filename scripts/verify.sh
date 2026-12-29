@@ -62,13 +62,16 @@ phase_packaging() {
   lsui="$(/usr/libexec/PlistBuddy -c 'Print :LSUIElement' "$plist")"
   bundle="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$plist")"
   mic="$(/usr/libexec/PlistBuddy -c 'Print :NSMicrophoneUsageDescription' "$plist" 2>/dev/null || true)"
+  local ats_local
+  ats_local="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsLocalNetworking' "$plist" 2>/dev/null || true)"
 
   [[ "$icon" == "AppIcon" ]] || { echo "CFBundleIconFile must be AppIcon (got: $icon)"; return 1; }
   [[ "$lsui" == "true" ]] || { echo "LSUIElement must be true (got: $lsui)"; return 1; }
   [[ "$bundle" == "de.javan.ClipDictate" ]] || { echo "unexpected bundle id: $bundle"; return 1; }
   [[ -n "$mic" ]] || { echo "NSMicrophoneUsageDescription missing"; return 1; }
+  [[ "$ats_local" == "true" ]] || { echo "NSAppTransportSecurity:NSAllowsLocalNetworking must be true for self-hosted HTTP"; return 1; }
 
-  echo "packaging OK (bundle=$bundle icon=$icon LSUIElement=$lsui)"
+  echo "packaging OK (bundle=$bundle icon=$icon LSUIElement=$lsui ATS-local=$ats_local)"
 }
 
 phase_build() {
@@ -175,6 +178,8 @@ echo "root: $ROOT"
 set +e
 run_check "packaging invariants" phase_packaging
 packaging_rc=$?
+run_check "security posture (config)" "$ROOT/scripts/security-posture.sh"
+posture_rc=$?
 run_check "swift build (debug)" phase_build
 build_rc=$?
 if [[ $build_rc -eq 0 ]]; then
@@ -211,7 +216,7 @@ echo "--------------------------------"
 echo "  passed=$PASS  failed=$FAIL  skipped=$SKIP"
 echo "================================"
 
-if [[ $FAIL -gt 0 ]]; then
+if [[ $FAIL -gt 0 ]] || [[ "${posture_rc:-0}" -ne 0 ]]; then
   exit 1
 fi
 exit 0

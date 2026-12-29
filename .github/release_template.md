@@ -3,6 +3,7 @@
 | File | Description |
 |---|---|
 | `ClipDictate-{version}.dmg` | macOS menu bar app — open the DMG and drag **ClipDictate** to Applications |
+| `ClipDictate-{version}.dmg.sha256` | SHA-256 checksum of the DMG (`shasum -a 256 -c ClipDictate-{version}.dmg.sha256`) |
 
 **System requirements:** macOS 14+ · Apple Silicon or Intel · OpenAI API key with billing credit
 

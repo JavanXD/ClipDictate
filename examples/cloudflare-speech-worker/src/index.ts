@@ -140,7 +140,19 @@ function authorize(request: Request, secret: string | undefined): boolean {
     return false;
   }
   const header = request.headers.get("Authorization") ?? "";
-  return header === `Bearer ${secret}`;
+  return secureEqual(header, `Bearer ${secret}`);
+}
+
+/** Constant-time string compare for bearer tokens (mitigates trivial timing leaks). */
+function secureEqual(a: string, b: string): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) {
+    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 function normalizePath(pathname: string): string {

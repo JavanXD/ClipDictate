@@ -6,8 +6,6 @@ All notable changes to ClipDictate are documented here.
 
 - Local health checks stop a stalled macOS login-item query after five seconds and distinguish query failures from an unregistered login item.
 
-## [0.1.12] — 2026-11-11
-
 - Retry is now an icon (`arrow.clockwise`) in History and the menu-bar card. While a retry runs it shows a spinner and is disabled (no double retries); busy or missing-audio cases show a HUD message instead of doing nothing, and a failed retry keeps the recording and error on the row.
 - History and the menu-bar last-job card now show one copy icon per entry. Right-click it to copy the original when it differs from the edited result; the tooltip explains this option. Blank edited results correctly fall back to the original text when copying.
 - **Bluetooth recording crash fix.** Replaced the engine tap that kept a stale 16 kHz format when switching to the 48 kHz MacBook input with device-specific `AVCaptureSession` audio. Capture output converts to mono 24 kHz PCM WAV (about 5.8 MB for the two-minute maximum). No system-wide input change.
@@ -15,6 +13,11 @@ All notable changes to ClipDictate are documented here.
 - Local install checks compare linker build IDs when packaging changes the executable's signature, avoiding false "different build" warnings. Invalid bundle signatures now fail installation and health checks.
 - **Microphone input controls.** Settings now lists available inputs, lets you test the selected mic, and saves the choice. If that device cannot start, recording automatically falls back to the built-in mic (without changing macOS’s system-wide input).
 - Recording refuses to upload a silent take. Short silent taps still report “Recording too short,” not a broken microphone.
+
+## [0.1.12] — 2026-12-17
+
+Ship everything since **v0.1.11** (22 commits on `main`) as the first public-release build. After you make the repository public, tag **`v0.1.12`** (do not push the tag until the pre-public audit is accepted) to publish the DMG and SHA256 checksum via [.github/workflows/release.yml](.github/workflows/release.yml).
+
 - **Re-record while the previous take is still processing.** After release, transcription/cleanup continue on a FIFO queue (soft cap 5) so you can hold again immediately. Each finished take still **replaces** the clipboard in speak order. While you are already recording the next take, clipboard updates stay silent so the recording HUD wins.
 - **Disk almost full no longer looks like a microphone problem.** Recording preflight blocks when free space is under 200 MB (`Disk almost full`), warns in the recording HUD under 1 GB (`Low disk space`), and maps Cocoa/POSIX out-of-space write failures to that error instead of “Microphone access required.”
 - **Failed transcriptions keep the recording.** After a network/timeout (or similar) failure, audio stays under Application Support so History and the menu-bar last-job card can **Retry** the upload or **Reveal** the file in Finder. Successful copy deletes the pending file; deleting/clearing History does too. Error text adds “Retry from History.” when audio was kept.
@@ -28,6 +31,7 @@ All notable changes to ClipDictate are documented here.
 - Settings **Dictate** card (always visible): current shortcut as a keycap, hold→copy→⌘V, Globe/Fn Keyboard Settings link, and Preview HUD. HUD/sound toggles stay available in Auto mode.
 - Menu bar popover: shortcut keycap, this-month usage, setup-gap banner, live recording timer / copied snippet + ⌘V, last-copy card with paste hint. Status item tints Rec / Copied / Error and shows a shortcut tooltip. Right-click adds History and Preview HUD. Popover stays on-screen when the extra is flush with the right edge of the display.
 - Speech API adapter: **OpenAI** remains the default. Local OpenAI key: copy `Secrets/openai_api_key.txt.example` → `Secrets/openai_api_key.txt` (or paste in Settings). Settings can switch to **Groq** or a **custom server** (one address + optional key + Check). Custom URLs are normalized (`host:port` → `http://…/v1`), reject `file://` / `javascript:`, and warn on public HTTP. If `/models` is missing, dictation still uses `whisper-1` — no `local-model` field. **Custom cleanup:** same server URL; chat models from `/models` when listed, otherwise default `gpt-4o-mini`. Cleanup toggle explains when the server lacks `POST /chat/completions`. Groq cleanup uses listed Llama models. Speech API stays visible in Auto mode. Usage USD estimates stay OpenAI-only.
+- **Release hygiene:** `.gitleaks.toml` + CI **gitleaks** scan on full git history; GitHub Release attaches `ClipDictate-<version>.dmg.sha256` next to the DMG; security posture script and hardened-runtime packaging paths unchanged.
 
 ## [0.1.11] — 2026-09-01
 
